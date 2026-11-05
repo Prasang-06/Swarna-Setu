@@ -6,7 +6,9 @@ console.log(" SWARNASETU OPERATIONAL & FINANCIAL ACCEPTANCE TEST SUITE");
 console.log("==================================================================\n");
 
 let passedCount = 0;
+let totalTests = 0;
 function test(title, fn) {
+  totalTests++;
   try {
     fn();
     console.log(`  ✓ [PASSED] ${title}`);
@@ -243,5 +245,9 @@ test("Central Governance: Sensitive administrative actions generate non-repudiab
 });
 
 console.log(`\n==================================================================`);
-console.log(` RESULTS: ${passedCount} / 9 INVARIANT TESTS PASSED CLEANLY`);
+console.log(` RESULTS: ${passedCount} / ${totalTests} INVARIANT TESTS PASSED CLEANLY`);
+
+if (passedCount !== totalTests) {
+  process.exitCode = 1;
+}
 console.log(`==================================================================\n`);
