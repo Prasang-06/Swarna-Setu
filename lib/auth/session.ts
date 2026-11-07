@@ -1,3 +1,4 @@
+import "server-only";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 
@@ -62,6 +63,10 @@ export function sanitizeReturnUrl(url: string | null | undefined, defaultUrl: st
 /**
  * Resolves the authenticated user session, linked profile, active shop memberships,
  * and active platform role assignments server-side.
+ * 
+ * FAIL-CLOSED INVARIANT:
+ * If user profile is missing, suspended, inactive, or database error occurs,
+ * memberships and roles are cleared to prevent unauthorized privilege evaluation.
  */
 export async function getCurrentSession(): Promise<AppSession | null> {
   const supabase = await createServerSupabase();
@@ -86,6 +91,7 @@ export async function getCurrentSession(): Promise<AppSession | null> {
         where: {
           userId: user.id,
           status: "active",
+          revokedAt: null,
         },
         include: {
           shop: {
@@ -110,6 +116,9 @@ export async function getCurrentSession(): Promise<AppSession | null> {
       }),
     ]);
 
+    // Account Status Invariant: If profile is missing or not active, clear privileged memberships and roles
+    const isProfileActive = profile?.accountStatus === "active";
+
     return {
       user: {
         id: user.id,
@@ -126,17 +135,22 @@ export async function getCurrentSession(): Promise<AppSession | null> {
             avatarPath: profile.avatarPath,
           }
         : null,
-      shopMemberships: memberships.map((m) => ({
-        id: m.id,
-        shopId: m.shopId,
-        role: m.role,
-        status: m.status,
-        shop: m.shop,
-      })),
-      platformRoles: roleAssignments.map((r) => r.roleCode),
+      shopMemberships: isProfileActive
+        ? memberships.map((m) => ({
+            id: m.id,
+            shopId: m.shopId,
+            role: m.role,
+            status: m.status,
+            shop: m.shop,
+          }))
+        : [],
+      platformRoles: isProfileActive
+        ? roleAssignments.map((r) => r.roleCode)
+        : [],
     };
   } catch (err) {
     console.error("[SESSION] Error resolving session database state:", err);
+    // Fail closed on database or query errors
     return {
       user: {
         id: user.id,
@@ -151,26 +165,47 @@ export async function getCurrentSession(): Promise<AppSession | null> {
 }
 
 /**
+ * Helper to check if an active session belongs to an active user account.
+ * Fails closed if session or profile is missing, or accountStatus is not "active".
+ */
+export function hasActiveAccount(session: AppSession | null): boolean {
+  if (!session || !session.profile) return false;
+  return session.profile.accountStatus === "active";
+}
+
+/**
  * Helper to check if an active session holds a specific platform role.
+ * Enforces that the profile account status MUST be 'active'.
+ * Suspended, inactive, or missing profiles fail closed.
  */
 export function hasPlatformRole(session: AppSession | null, roleCode: string): boolean {
-  if (!session) return false;
+  if (!session || !session.profile || session.profile.accountStatus !== "active") {
+    return false;
+  }
   return session.platformRoles.includes(roleCode) || session.platformRoles.includes("super_admin");
 }
 
 /**
  * Helper to check if an active session has an active membership for a specific shop.
+ * Enforces that the profile account status MUST be 'active'.
+ * Suspended, inactive, or missing profiles fail closed.
  */
 export function isShopMember(session: AppSession | null, shopId: string): boolean {
-  if (!session) return false;
+  if (!session || !session.profile || session.profile.accountStatus !== "active") {
+    return false;
+  }
   return session.shopMemberships.some((m) => m.shopId === shopId && m.status === "active");
 }
 
 /**
  * Helper to check if an active session is an owner of a specific shop.
+ * Enforces that the profile account status MUST be 'active'.
+ * Suspended, inactive, or missing profiles fail closed.
  */
 export function isShopOwner(session: AppSession | null, shopId: string): boolean {
-  if (!session) return false;
+  if (!session || !session.profile || session.profile.accountStatus !== "active") {
+    return false;
+  }
   return session.shopMemberships.some(
     (m) => m.shopId === shopId && m.status === "active" && m.role === "owner"
   );

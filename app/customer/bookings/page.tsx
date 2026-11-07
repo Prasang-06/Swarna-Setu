@@ -1,7 +1,12 @@
-"use client";
+import { requireCustomerSession } from "@/lib/auth/guards";
+import CustomerAccountView from "@/app/account/customer-account-view";
 
-import CustomerAccountPage from "@/app/account/page";
+export const dynamic = "force-dynamic";
 
-export default function CustomerBookingsRoute() {
-  return <CustomerAccountPage initialTab="bookings" />;
+/**
+ * Server-side protected entry point for Customer Bookings Route.
+ */
+export default async function CustomerBookingsRoute() {
+  await requireCustomerSession("/customer/bookings");
+  return <CustomerAccountView initialTab="bookings" />;
 }

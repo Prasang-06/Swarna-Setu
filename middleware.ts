@@ -10,6 +10,7 @@ export type RouteAccessCategory =
 
 /**
  * Pure route classifier to support clean unit testing and deterministic policy enforcement.
+ * Enforces zero-trust route boundaries across exact root portal paths and subpaths.
  */
 export function classifyRoute(pathname: string): RouteAccessCategory {
   // Public authentication entry points
@@ -23,16 +24,23 @@ export function classifyRoute(pathname: string): RouteAccessCategory {
     return "auth_entry";
   }
 
-  // Protected portal zones
-  if (pathname.startsWith("/customer/")) {
+  // Customer protected portal zones (exact root paths and nested subpaths)
+  if (
+    pathname === "/customer" ||
+    pathname.startsWith("/customer/") ||
+    pathname === "/account" ||
+    pathname.startsWith("/account/")
+  ) {
     return "customer_protected";
   }
 
-  if (pathname.startsWith("/seller/")) {
+  // Seller protected portal zones (exact root paths and nested subpaths)
+  if (pathname === "/seller" || pathname.startsWith("/seller/")) {
     return "seller_protected";
   }
 
-  if (pathname.startsWith("/admin/")) {
+  // Admin protected portal zones (exact root paths and nested subpaths)
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return "admin_protected";
   }
 

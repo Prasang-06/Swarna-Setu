@@ -1,3 +1,4 @@
+import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 /**
@@ -6,6 +7,7 @@ import { createClient } from "@supabase/supabase-js";
  * 
  * STRICT SECURITY INVARIANT:
  * This client must NEVER be imported or executed in client-side code or browser bundles.
+ * Enforced at build time via "server-only" and at runtime via window detection.
  */
 export function createAdminClient() {
   if (typeof window !== "undefined") {

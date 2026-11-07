@@ -1,15 +1,37 @@
+import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 /**
  * Creates an SSR Supabase client for Server Components, Server Actions,
  * and Route Handlers with secure cookie persistence.
+ *
+ * STRICT SECURITY INVARIANT:
+ * This module is server-only and must never enter browser client bundles.
  */
 export async function createClient() {
   const cookieStore = await cookies();
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321";
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.dummy";
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  if (!supabaseAnonKey) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("[CONFIGURATION ERROR] NEXT_PUBLIC_SUPABASE_ANON_KEY is required in production.");
+    }
+    if (process.env.NODE_ENV === "test" || process.env.VITEST) {
+      // Offline vitest harness fallback with safe non-secret test token
+      return createServerClient(supabaseUrl, "test-anon-key-offline-only", {
+        cookies: {
+          getAll() {
+            return cookieStore.getAll();
+          },
+          setAll() {},
+        },
+      });
+    }
+    throw new Error("[CONFIGURATION ERROR] NEXT_PUBLIC_SUPABASE_ANON_KEY is required for Supabase server client initialization.");
+  }
 
   return createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {

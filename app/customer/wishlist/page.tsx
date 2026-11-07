@@ -1,7 +1,12 @@
-"use client";
+import { requireCustomerSession } from "@/lib/auth/guards";
+import CustomerAccountView from "@/app/account/customer-account-view";
 
-import CustomerAccountPage from "@/app/account/page";
+export const dynamic = "force-dynamic";
 
-export default function CustomerWishlistRoute() {
-  return <CustomerAccountPage initialTab="wishlist" />;
+/**
+ * Server-side protected entry point for Customer Wishlist Route.
+ */
+export default async function CustomerWishlistRoute() {
+  await requireCustomerSession("/customer/wishlist");
+  return <CustomerAccountView initialTab="wishlist" />;
 }

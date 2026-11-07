@@ -1,5 +1,15 @@
 "use client";
 
+/**
+ * ARCHITECTURAL NOTICE — PROTOTYPE CLIENT PRESENTATION HELPER:
+ * This component is a client-side presentation helper for legacy prototype demo store accounts (localStorage).
+ * IT IS NOT A SECURITY AUTHORIZATION BOUNDARY.
+ * 
+ * Cryptographic session verification and zero-trust role/tenant authorization are enforced
+ * strictly on the server by Next.js Server Components, Server-Side Guards (lib/auth/guards.ts),
+ * and Edge Middleware (middleware.ts) powered by Supabase Auth SSR and Postgres RLS.
+ */
+
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
@@ -296,6 +306,29 @@ export function PortalGuard({ allowedRoles, loginUrl, portalName, children }: Po
     }
   }
 
-  // Authorized: render protected portal workspace
-  return <>{children}</>;
+  // Authorized: render protected portal workspace with prototype demo notice banner
+  return (
+    <>
+      <aside
+        style={{
+          background: "#fffbeb",
+          borderBottom: "1px solid #fde68a",
+          padding: "7px 16px",
+          fontSize: 12,
+          color: "#92400e",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          zIndex: 50,
+        }}
+      >
+        <span style={{ fontWeight: 700 }}>Prototype Demo Notice:</span>
+        <span>
+          Client interface displays localStorage mock data. Authoritative security, session persistence, and role access control are enforced server-side.
+        </span>
+      </aside>
+      {children}
+    </>
+  );
 }
