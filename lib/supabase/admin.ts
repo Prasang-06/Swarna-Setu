@@ -1,0 +1,28 @@
+import { createClient } from "@supabase/supabase-js";
+
+/**
+ * Privileged Supabase Admin Client powered by the Service Role Key.
+ * Bypasses Row-Level Security (RLS) for backend administration, seeding, and automated verification.
+ * 
+ * STRICT SECURITY INVARIANT:
+ * This client must NEVER be imported or executed in client-side code or browser bundles.
+ */
+export function createAdminClient() {
+  if (typeof window !== "undefined") {
+    throw new Error("[SECURITY VIOLATION] createAdminClient cannot be invoked in browser contexts.");
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321";
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!serviceRoleKey) {
+    throw new Error("[CONFIGURATION ERROR] SUPABASE_SERVICE_ROLE_KEY is required for admin client initialization.");
+  }
+
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}

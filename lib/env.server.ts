@@ -6,6 +6,7 @@ export const serverEnvSchema = z.object({
   }),
   APP_URL: z.string().url("APP_URL must be a valid URL").optional(),
   DATABASE_URL: z.string().optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

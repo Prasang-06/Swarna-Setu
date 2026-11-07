@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const clientEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url("NEXT_PUBLIC_APP_URL must be a valid URL").optional(),
+  NEXT_PUBLIC_SUPABASE_URL: z.string().url("NEXT_PUBLIC_SUPABASE_URL must be a valid URL").optional(),
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional(),
 });
 
 export type ClientEnv = z.infer<typeof clientEnvSchema>;
@@ -13,6 +15,8 @@ export type ClientEnv = z.infer<typeof clientEnvSchema>;
 function getStaticClientEnv(): Record<string, string | undefined> {
   return {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   };
 }
 
@@ -23,6 +27,8 @@ export function validateClientEnv(rawEnv: Record<string, string | undefined> = g
   // Explicitly extract only NEXT_PUBLIC_ keys to guarantee zero secret leakage
   const filteredInput = {
     NEXT_PUBLIC_APP_URL: rawEnv.NEXT_PUBLIC_APP_URL,
+    NEXT_PUBLIC_SUPABASE_URL: rawEnv.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: rawEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   };
 
   const result = clientEnvSchema.safeParse(filteredInput);
