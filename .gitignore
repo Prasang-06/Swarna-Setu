@@ -13,3 +13,7 @@ npm-debug.log*
 # testing
 coverage/
 .vitest/
+
+# supabase local
+supabase/.temp/
+supabase/.branches/

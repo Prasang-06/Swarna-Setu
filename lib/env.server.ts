@@ -5,6 +5,7 @@ export const serverEnvSchema = z.object({
     errorMap: () => ({ message: "NODE_ENV is strictly required and must be 'development', 'test', or 'production'" }),
   }),
   APP_URL: z.string().url("APP_URL must be a valid URL").optional(),
+  DATABASE_URL: z.string().optional(),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
