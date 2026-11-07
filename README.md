@@ -52,6 +52,11 @@ npm run build
 - `/seller` — jeweller dashboard demo
 - `/admin` — administrator dashboard demo
 
+## Documentation
+
+- **Master Product Baseline:** [`docs/product/AURIVON_MASTER_BLUEPRINT_v1.0.md`](docs/product/AURIVON_MASTER_BLUEPRINT_v1.0.md) — The approved product vision, business model, architecture, and governance baseline for AURIVON.
+- **Architecture Specifications:** Refer to `../../03-architecture/` for domain specifications and open decision registers.
+
 ## Antigravity handoff suggestion
 
 Open the folder after extracting the ZIP. Ask Antigravity to inspect the README and existing architecture before modifying it. Work in small, reviewable steps rather than replacing the app wholesale.
