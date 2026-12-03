@@ -103,23 +103,19 @@ export function ForgotPasswordView({
 
   return (
     <main
+      className="auth-page-shell auth-page-shell--full"
       style={{
-        minHeight: "100vh",
         background: ui.bg,
         color: ui.text,
-        display: "grid",
-        placeItems: "center",
-        padding: "40px 20px",
       }}
     >
       <div
+        className="auth-card"
         style={{
-          width: "100%",
           maxWidth: 460,
           background: ui.cardBg,
           border: ui.border,
           borderRadius: 14,
-          padding: "36px 32px",
           boxShadow: "0 20px 50px rgba(0, 0, 0, 0.25)",
         }}
       >

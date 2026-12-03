@@ -3804,7 +3804,7 @@ h1, h2, h3, h4, h5, h6 {
    ========================================================================= */
 .portal-role-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 20px;
   padding: 5px;
@@ -4096,5 +4096,124 @@ h1, h2, h3, h4, h5, h6 {
 @media (max-width: 960px) {
   .portal-identity-strip {
     padding: 10px 16px;
+  }
+}
+
+/* =========================================================================
+   Mobile First Auth & Portal Ergonomics (Phones 360px–640px & Tablets)
+   ========================================================================= */
+html,
+body {
+  overflow-x: clip;
+}
+
+.auth-page-shell {
+  min-height: 80vh;
+  display: grid;
+  place-items: center;
+  padding: 36px 20px;
+}
+
+.auth-page-shell--full {
+  min-height: 100vh;
+}
+
+.auth-card {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 36px 32px;
+}
+
+.table-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+.dashboard-topbar {
+  flex-wrap: wrap;
+}
+
+.panel-head {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .auth-card input,
+  .auth-card select,
+  .auth-card textarea,
+  .dashboard-main input,
+  .dashboard-main select,
+  .dashboard-main textarea,
+  .form-field input,
+  .form-field select,
+  .form-field textarea {
+    font-size: 16px !important;
+  }
+
+  .auth-card button,
+  .portal-role-tab,
+  .button {
+    min-height: 44px;
+  }
+
+  .dashboard-topbar {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .panel-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .panel-body {
+    padding: 14px;
+  }
+
+  .portal-identity-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 580px) {
+  .auth-page-shell {
+    padding: 20px 12px;
+  }
+
+  .auth-card {
+    padding: 24px 18px !important;
+    border-radius: 12px !important;
+  }
+
+  .hero-floating-card,
+  .hero-floating-note {
+    position: static;
+    width: auto;
+    margin-top: 10px;
+  }
+
+  .hero-visual-frame {
+    height: auto;
+    min-height: 280px;
+  }
+
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .metric-card {
+    padding: 14px 12px;
+  }
+
+  .metric-value {
+    font-size: 24px;
+  }
+}
+
+@media (max-width: 400px) {
+  .metric-grid {
+    grid-template-columns: 1fr;
   }
 }

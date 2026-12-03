@@ -35,23 +35,19 @@ export function ResetPasswordView({ initialPortal = "customer" }: { initialPorta
 
   return (
     <main
+      className="auth-page-shell auth-page-shell--full"
       style={{
-        minHeight: "100vh",
         background: portal === "admin" ? "#0d121c" : portal === "seller" ? "#141311" : "var(--cream)",
         color: isDark ? "#f8fafc" : "var(--ink)",
-        display: "grid",
-        placeItems: "center",
-        padding: "40px 20px",
       }}
     >
       <div
+        className="auth-card"
         style={{
-          width: "100%",
           maxWidth: 440,
           background: portal === "admin" ? "#121927" : portal === "seller" ? "#1c1a17" : "var(--paper)",
           border: isDark ? "1px solid rgba(212,170,98,0.28)" : "1px solid var(--line)",
           borderRadius: 14,
-          padding: "36px 32px",
         }}
       >
         <div style={{ textAlign: "center", marginBottom: 22 }}>

@@ -156,23 +156,19 @@ export default function SellerRegisterPage() {
 
   return (
     <div
+      className="auth-page-shell auth-page-shell--full"
       style={{
-        minHeight: "100vh",
         background: "radial-gradient(ellipse at top, #242019, #141311)",
         color: "#faf7f2",
-        display: "grid",
-        placeItems: "center",
-        padding: "36px 16px",
       }}
     >
       <div
+        className="auth-card"
         style={{
-          width: "100%",
           maxWidth: 680,
           background: "#1c1a17",
           border: "1px solid rgba(212, 170, 98, 0.28)",
           borderRadius: 14,
-          padding: "36px 32px",
           boxShadow: "0 24px 60px rgba(0, 0, 0, 0.6)",
         }}
       >

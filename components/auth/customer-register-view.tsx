@@ -58,15 +58,14 @@ export function CustomerRegisterView({
 
   return (
     <>
-      <main className="page-shell" style={{ minHeight: "80vh", display: "grid", placeItems: "center", padding: "40px 20px" }}>
+      <main className="page-shell auth-page-shell">
         <div
+          className="auth-card"
           style={{
-            width: "100%",
             maxWidth: 460,
             background: "var(--paper)",
             border: "1px solid var(--line)",
             borderRadius: "var(--radius-lg)",
-            padding: "36px 32px",
             boxShadow: "var(--shadow)",
           }}
         >

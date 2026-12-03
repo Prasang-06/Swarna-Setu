@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { AppError, ConflictError, DatabaseError, NotFoundError, ValidationError } from "./app-error";
+import { normalizeSupabaseConfigError } from "@/lib/supabase/config";
 
 /**
  * Maps Prisma and database exceptions into safe, standardized AppErrors.
@@ -67,6 +68,11 @@ export function mapDatabaseError(error: unknown): AppError {
 
   if (error instanceof Prisma.PrismaClientValidationError) {
     return new ValidationError("Database query validation failed. Please check submitted parameters.");
+  }
+
+  const configMsg = normalizeSupabaseConfigError(error);
+  if (configMsg) {
+    return new AppError(configMsg, "AUTH_NOT_CONFIGURED", 503);
   }
 
   const rawMessage = error instanceof Error ? error.message : "Unknown error";

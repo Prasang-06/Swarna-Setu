@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  isSupabasePublicConfigured,
+  normalizeSupabaseConfigError,
+  SUPABASE_CONFIG_FRIENDLY_MESSAGE,
+} from "@/lib/supabase/config";
 import { type PortalType } from "@/actions/auth";
 
 interface GoogleSignInButtonProps {
@@ -22,9 +27,24 @@ export function GoogleSignInButton({
   onError,
 }: GoogleSignInButtonProps) {
   const [loading, setLoading] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+
+  function reportError(message: string) {
+    if (onError) {
+      onError(message);
+    } else {
+      setInlineError(message);
+    }
+  }
 
   async function handleGoogleSignIn() {
     try {
+      setInlineError(null);
+      if (!isSupabasePublicConfigured() && process.env.NODE_ENV === "production") {
+        reportError(SUPABASE_CONFIG_FRIENDLY_MESSAGE);
+        return;
+      }
+
       setLoading(true);
       const supabase = createClient();
 
@@ -60,13 +80,15 @@ export function GoogleSignInButton({
 
       if (error) {
         setLoading(false);
-        const errMsg = error.message || "Failed to initiate Google sign in.";
-        if (onError) onError(errMsg);
+        reportError(error.message || "Failed to initiate Google sign in.");
       }
     } catch (err: unknown) {
       setLoading(false);
-      const errMsg = err instanceof Error ? err.message : "An unexpected error occurred during Google sign in.";
-      if (onError) onError(errMsg);
+      const configMsg = normalizeSupabaseConfigError(err);
+      const errMsg =
+        configMsg ||
+        (err instanceof Error ? err.message : "An unexpected error occurred during Google sign in.");
+      reportError(errMsg);
     }
   }
 
@@ -96,60 +118,67 @@ export function GoogleSignInButton({
   }[theme];
 
   return (
-    <button
-      type="button"
-      onClick={handleGoogleSignIn}
-      disabled={disabled || loading}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 12,
-        width: "100%",
-        height: 44,
-        padding: "0 16px",
-        borderRadius: 8,
-        fontSize: 13.5,
-        fontWeight: 600,
-        fontFamily: "inherit",
-        cursor: disabled || loading ? "not-allowed" : "pointer",
-        opacity: disabled || loading ? 0.7 : 1,
-        transition: "all 0.15s ease-in-out",
-        background: themeStyles.background,
-        color: themeStyles.color,
-        border: themeStyles.border,
-        boxShadow: themeStyles.boxShadow,
-      }}
-      onMouseEnter={(e) => {
-        if (!disabled && !loading) {
-          e.currentTarget.style.background = themeStyles.hoverBg;
-        }
-      }}
-      onMouseLeave={(e) => {
-        if (!disabled && !loading) {
-          e.currentTarget.style.background = themeStyles.background;
-        }
-      }}
-    >
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}>
-        <path
-          fill="#4285F4"
-          d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.04h3.88c2.28-2.09 3.66-5.17 3.66-9.14z"
-        />
-        <path
-          fill="#34A853"
-          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.04c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.13C3.26 21.36 7.34 24 12 24z"
-        />
-        <path
-          fill="#FBBC05"
-          d="M5.28 14.28c-.24-.72-.38-1.49-.38-2.28s.14-1.56.38-2.28V6.59H1.24C.45 8.16 0 9.98 0 12s.45 3.84 1.24 5.41l4.04-3.13z"
-        />
-        <path
-          fill="#EA4335"
-          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.24 6.59l4.04 3.13c.95-2.83 3.6-4.97 6.72-4.97z"
-        />
-      </svg>
-      <span>{loading ? "Connecting to Google..." : label}</span>
-    </button>
+    <div style={{ width: "100%" }}>
+      <button
+        type="button"
+        onClick={handleGoogleSignIn}
+        disabled={disabled || loading}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 12,
+          width: "100%",
+          minHeight: 46,
+          padding: "0 16px",
+          borderRadius: 8,
+          fontSize: 13.5,
+          fontWeight: 600,
+          fontFamily: "inherit",
+          cursor: disabled || loading ? "not-allowed" : "pointer",
+          opacity: disabled || loading ? 0.7 : 1,
+          transition: "all 0.15s ease-in-out",
+          background: themeStyles.background,
+          color: themeStyles.color,
+          border: themeStyles.border,
+          boxShadow: themeStyles.boxShadow,
+        }}
+        onMouseEnter={(e) => {
+          if (!disabled && !loading) {
+            e.currentTarget.style.background = themeStyles.hoverBg;
+          }
+        }}
+        onMouseLeave={(e) => {
+          if (!disabled && !loading) {
+            e.currentTarget.style.background = themeStyles.background;
+          }
+        }}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}>
+          <path
+            fill="#4285F4"
+            d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.04h3.88c2.28-2.09 3.66-5.17 3.66-9.14z"
+          />
+          <path
+            fill="#34A853"
+            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.04c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.13C3.26 21.36 7.34 24 12 24z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.28 14.28c-.24-.72-.38-1.49-.38-2.28s.14-1.56.38-2.28V6.59H1.24C.45 8.16 0 9.98 0 12s.45 3.84 1.24 5.41l4.04-3.13z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.24 6.59l4.04 3.13c.95-2.83 3.6-4.97 6.72-4.97z"
+          />
+        </svg>
+        <span>{loading ? "Connecting to Google..." : label}</span>
+      </button>
+      {inlineError && (
+        <p role="alert" style={{ margin: "8px 0 0", fontSize: 12, color: "var(--red)" }}>
+          {inlineError}
+        </p>
+      )}
+    </div>
   );
 }

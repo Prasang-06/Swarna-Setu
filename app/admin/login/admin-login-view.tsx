@@ -92,23 +92,19 @@ export function AdminLoginView({
 
   return (
     <div
+      className="auth-page-shell auth-page-shell--full"
       style={{
-        minHeight: "100vh",
         background: "radial-gradient(ellipse at top, #182232, #0d121c 80%)",
         color: "#f0f4fc",
-        display: "grid",
-        placeItems: "center",
-        padding: "40px 20px",
       }}
     >
       <div
+        className="auth-card"
         style={{
-          width: "100%",
           maxWidth: 460,
           background: "#121927",
           border: "1px solid rgba(80, 120, 180, 0.28)",
           borderRadius: 14,
-          padding: "42px 36px",
           boxShadow: "0 28px 70px rgba(0, 0, 0, 0.7)",
         }}
       >

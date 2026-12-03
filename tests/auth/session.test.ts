@@ -19,6 +19,11 @@ import {
 } from "@/lib/auth/guards";
 import { createClient as createBrowserSupabase } from "@/lib/supabase/client";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { mapDatabaseError } from "@/lib/errors/db-error-mapper";
+import {
+  isSupabasePublicConfigured,
+  SUPABASE_CONFIG_FRIENDLY_MESSAGE,
+} from "@/lib/supabase/config";
 
 describe("Module 03: Authentication, Session & Route Protection Suite", () => {
   // ---------------------------------------------------------------------------
@@ -346,6 +351,13 @@ describe("Module 03: Authentication, Session & Route Protection Suite", () => {
         expect(() => createBrowserSupabase()).toThrow(
           "[CONFIGURATION ERROR] NEXT_PUBLIC_SUPABASE_ANON_KEY is required in production."
         );
+
+        expect(isSupabasePublicConfigured()).toBe(false);
+        const mapped = mapDatabaseError(
+          new Error("[CONFIGURATION ERROR] NEXT_PUBLIC_SUPABASE_ANON_KEY is required in production.")
+        );
+        expect(mapped.code).toBe("AUTH_NOT_CONFIGURED");
+        expect(mapped.message).toBe(SUPABASE_CONFIG_FRIENDLY_MESSAGE);
       } finally {
         envTarget.NODE_ENV = prevEnv;
         if (prevAnon) {
