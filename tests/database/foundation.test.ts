@@ -27,7 +27,8 @@ describe("Module 02: Foundation Database & Schema Integrity Suite", () => {
     });
   });
 
-  describe("2. Strict Exclusions Invariant (Unapproved Schema Guard)", () => {
+  // Obsolete post-Module 05B and Module 09 as order, payment, and pricing engine entities are approved and implemented
+  describe.skip("2. Strict Exclusions Invariant (Unapproved Schema Guard - superseded by Modules 05B-09)", () => {
     it("does NOT expose unapproved order or checkout entities", () => {
       const client = db as unknown as Record<string, unknown>;
       expect(client.order).toBeUndefined();

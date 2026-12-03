@@ -1,88 +1,127 @@
-"use client";
-
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, FileText, Scale, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ChevronRight, ShieldAlert } from "lucide-react";
 import { SiteFooter } from "@/components/site-footer";
+import { JsonLd } from "@/components/seo/json-ld";
+import { buildLegalMetadata } from "@/lib/seo/metadata";
+import { buildBreadcrumbListJsonLd } from "@/lib/seo/structured-data";
+
+export const metadata: Metadata = buildLegalMetadata({
+  slug: "terms",
+  title: "Terms & Conditions",
+  description:
+    "AURIVON Terms & Conditions covering verified jeweller storefronts, Direct Buy orders, showroom quotations, Shop & Collect, and Shop & Deliver.",
+});
 
 export default function TermsOfUsePage() {
   return (
     <>
+      <JsonLd
+        id="jsonld-legal-terms-breadcrumbs"
+        data={buildBreadcrumbListJsonLd([
+          { name: "Home", pathOrUrl: "/" },
+          { name: "Terms & Conditions", pathOrUrl: "/legal/terms" },
+        ])}
+      />
       <main className="page-shell" id="main-content" style={{ paddingBottom: 60 }}>
         <div className="page-heading">
           <div className="pdp-breadcrumb">
             <Link href="/">Home</Link>
-            <ChevronRight size={12} />
-            <span style={{ color: "var(--ink)", fontWeight: 600 }}>Terms of Use</span>
+            <ChevronRight size={12} aria-hidden="true" />
+            <span style={{ color: "var(--ink)", fontWeight: 600 }}>Terms &amp; Conditions</span>
           </div>
 
           <span className="hero-eyebrow" style={{ marginBottom: 6 }}>
-            Marketplace Legal Framework · Draft for Professional Review
+            Pre-Launch Marketplace Agreement · Draft Pending Counsel Approval
           </span>
-          <h1>Terms of Platform Use</h1>
-          <p style={{ color: "var(--muted)", maxWidth: 680, fontSize: 13, lineHeight: 1.8 }}>
-            Governing your access to SwarnaSetu marketplace services, quotation issuance, bullion price locking, in-store inspection obligations and dispute resolution.
+          <h1>Terms &amp; Conditions of Platform Use</h1>
+          <p style={{ color: "var(--muted)", maxWidth: 740, fontSize: 13, lineHeight: 1.8 }}>
+            Draft terms governing use of AURIVON (https://aurivon.in). Commercial liability clauses and policies marked below reflect technical workflows and require final founder sign-off and review by qualified Indian legal counsel before public launch.
           </p>
         </div>
 
         <div className="demo-banner" style={{ marginBottom: 28 }}>
-          <ShieldAlert size={18} />
+          <ShieldAlert size={18} aria-hidden="true" />
           <div>
-            <strong>Legal Draft Disclaimer:</strong>
-            These terms are presented as an operational specification and draft document. They must be reviewed by qualified legal counsel prior to commercial live operations under the Information Technology Act, 2000 and Consumer Protection (E-Commerce) Rules, 2020.
+            <strong>Legal Counsel Review Notice:</strong> These Terms &amp; Conditions have{" "}
+            <strong>not yet been legally approved by qualified Indian legal counsel</strong>. Every
+            clause marked <code>[Founder Decision Required]</code> remains open pending founder authorization under Indian E-Commerce, Consumer Protection, and Contract laws.
           </div>
         </div>
 
         <div className="panel" style={{ padding: "28px 32px" }}>
-          <article style={{ display: "flex", flexDirection: "column", gap: 24, fontSize: 13, lineHeight: 1.8, color: "var(--ink)" }}>
+          <article style={{ display: "flex", flexDirection: "column", gap: 22, fontSize: 13, lineHeight: 1.8, color: "var(--ink)" }}>
             <section>
-              <h2 style={{ fontSize: 17, marginBottom: 8, color: "var(--ink)" }}>1. Platform Nature and Multi-Vendor Model</h2>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                1. Marketplace Intermediary Role &amp; Storefronts
+              </h2>
               <p>
-                SwarnaSetu operates strictly as a multi-vendor digital marketplace connecting prospective buyers with verified fine jewellery showrooms located in Nagpur, Maharashtra. SwarnaSetu does not own, manufacture or take custody of gold bullion or jewellery inventory. The contract of sale is formed directly between the buyer and the designated verified partner jeweller.
+                AURIVON operates an online multi-vendor marketplace connecting customers with independent verified jeweller storefronts. Each participating showroom is solely responsible for the lawful sale, GST compliance, physical hallmarking, and fulfilment of jewellery listed under its storefront. [Founder Decision Required: Insert registered entity name, CIN, and intermediary classification under IT Act / E-Commerce Rules.]
               </p>
             </section>
 
             <section>
-              <h2 style={{ fontSize: 17, marginBottom: 8, color: "var(--ink)" }}>2. Quotation Integrity and 48-Hour Bullion Locking</h2>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                2. Seller Responsibilities, Descriptions &amp; Authenticity
+              </h2>
               <p>
-                Fine jewellery is subject to market fluctuations in gold and precious metal spot prices. When a jeweller issues an official Quotation Version through SwarnaSetu:
+                Showrooms must submit accurate KYC records prior to verification and maintain truthful listings—including net/gross weight, metal type, purity, BIS hallmark / HUID information (where applicable), pricing mode, stock availability, and fulfilment eligibility. Showrooms may not fabricate discounts, certifications, or origin claims.
               </p>
-              <ul style={{ paddingLeft: 20, marginTop: 6 }}>
-                <li>The quoted gold rate per gram is immutable for 48 hours from the exact timestamp of quotation generation.</li>
-                <li>Accepted quotations will never be silently updated or rewritten following daily bullion rate movements.</li>
-                <li>If a quotation expires prior to customer acceptance, a new Quotation Version reflecting current market rates must be issued.</li>
+            </section>
+
+            <section>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                3. Purchasing Modes: Direct Buy, Quotations &amp; Custom Orders
+              </h2>
+              <ul style={{ paddingLeft: 18, margin: 0, display: "grid", gap: 6 }}>
+                <li><strong>Direct Buy Transactions:</strong> Eligible ready-to-buy artificial, fashion, silver, and other seller-enabled non-gold pieces with confirmed prices and available tracked inventory may be added to your bag and checked out directly.</li>
+                <li><strong>Request Quotation Transactions:</strong> Fine gold, dynamic metal-rate, unpriced, and high-value pieces operate via formal Request Quotation. A showroom quotation is binding only during its stated validity window and upon formal acceptance/order conversion.</li>
+                <li><strong>Custom Jewellery Orders:</strong> Made-to-order and custom design requests cannot be directly checked out prior to design consultation and formal itemized quotation acceptance.</li>
               </ul>
             </section>
 
             <section>
-              <h2 style={{ fontSize: 17, marginBottom: 8, color: "var(--ink)" }}>3. In-Store Showroom Inspection &amp; Collection</h2>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                4. Fulfilment: Shop &amp; Collect and Shop &amp; Deliver
+              </h2>
               <p>
-                To eliminate delivery risks and counterfeit exposure, SwarnaSetu operates exclusively on an in-person physical showroom collection model:
-              </p>
-              <ul style={{ paddingLeft: 20, marginTop: 6 }}>
-                <li>The customer receives a Digital Collection Pass once the item is marked &ldquo;Ready for collection&rdquo; by the crafting jeweller.</li>
-                <li>The customer holds the right and obligation to inspect the BIS Hallmark laser inscription, verify net scale weight on a digital Karatmeter, and examine gemstone settings before paying the remaining showroom balance.</li>
-                <li>Payment of the balance occurs directly at the partner jeweller&apos;s physical showroom counter.</li>
-              </ul>
-            </section>
-
-            <section>
-              <h2 style={{ fontSize: 17, marginBottom: 8, color: "var(--ink)" }}>4. Token Reservation Deposits and Cancellation Rights</h2>
-              <p>
-                Token deposits (~5% of quotation value, capped at ₹15,000) are collected to hold pieces in vault custody or authorize bespoke artisan fabrication. Customers may cancel standard catalogue bookings within 48 hours for a full refund of the reservation deposit. Custom bespoke orders where artisan metal melting has commenced are subject to the jeweller&apos;s documented custom fabrication policy.
+                Products configured for showroom collection (Shop &amp; Collect) generate a collection passcode for physical in-store counter handover. Products marked eligible for Home Delivery (Shop &amp; Deliver) from delivery-enabled showrooms compute shipping strictly from showroom-configured rates and serviceable PIN codes; inventory is permanently deducted upon verified collection passcode or delivery OTP confirmation.
               </p>
             </section>
 
             <section>
-              <h2 style={{ fontSize: 17, marginBottom: 8, color: "var(--ink)" }}>5. Hallmarking and Authenticity Warranty</h2>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                5. Pricing, Benchmark Rates &amp; Payment Status
+              </h2>
               <p>
-                All partner jewellers represent and warrant that gold jewellery listed on SwarnaSetu complies with mandatory BIS Hallmarking orders under the Bureau of Indian Standards Act, 2016. Every piece crafted in 22K (916) or 18K (750) purity carries a valid laser assay stamp and unique HUID identifier where applicable.
+                Indicative metal calculations displayed alongside dynamic listings reflect admin-configured benchmark bullion rates and do not lock final transaction rates without an active quotation or confirmed checkout snapshot. Online gateway payments require active merchant provider configuration (`PAYMENT_PROVIDER_KEY` / `PAYMENT_PROVIDER_SECRET`); when unconfigured, orders remain pending showroom/authorised settlement verification and no automated payment capture is simulated.
               </p>
             </section>
 
             <section>
-              <h2 style={{ fontSize: 17, marginBottom: 8, color: "var(--ink)" }}>6. Governing Law and Jurisdiction</h2>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                6. Cancellations, Returns, Refunds &amp; Inspection
+              </h2>
               <p>
-                These terms of use and all transactions entered into via SwarnaSetu shall be governed by the laws of India. Any disputes arising out of or in connection with marketplace operations shall be subject to the exclusive jurisdiction of the competent courts in Nagpur, Maharashtra.
+                Customers retain the right to inspect weight, purity inscriptions, and physical condition during Shop &amp; Collect counter handover or OTP-verified Shop &amp; Deliver receipt. Cancellation requests and refund escalations are logged per order in your Customer Account. [Founder Decision Required: Finalize cancellation cut-off windows, custom-order non-refundability terms, damaged-in-transit return windows, and transit insurance limits per carrier agreement.]
+              </p>
+            </section>
+
+            <section>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                7. Disputes, Platform Responsibilities &amp; Account Termination
+              </h2>
+              <p>
+                Customers and showrooms may open formal order disputes or log issues via the <Link href="/legal/grievance" style={{ color: "var(--gold-dark)", textDecoration: "underline" }}>Grievance Redressal Desk</Link>. AURIVON reserves the right to suspend or revoke accounts, hide non-compliant listings, and freeze storefront selling privileges—all recorded in an immutable audit trail—upon fraud, policy violations, or suspension directives.
+              </p>
+            </section>
+
+            <section>
+              <h2 style={{ fontSize: 17, marginBottom: 6, color: "var(--ink)" }}>
+                8. Governing Law &amp; Jurisdiction
+              </h2>
+              <p>
+                Subject to the laws of India. [Founder Decision Required: Confirm exclusive court jurisdiction city/seat and arbitration clause following legal counsel review.]
               </p>
             </section>
           </article>

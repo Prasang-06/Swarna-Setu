@@ -8,10 +8,14 @@ import {
   type AppSession,
 } from "./session";
 
+export const FOUNDER_ROLES = ["founder_ceo", "founder_cto"] as const;
+
 /**
- * Valid platform administrative roles seeded in the foundation schema.
+ * Valid platform administrative roles seeded in the foundation and founder governance schemas.
  */
 export const VALID_ADMIN_ROLES = [
+  "founder_ceo",
+  "founder_cto",
   "super_admin",
   "platform.admin",
   "ops_admin",
@@ -86,7 +90,10 @@ export function validateAdminAccess(
     }
   } else {
     const hasAnyAdminRole = VALID_ADMIN_ROLES.some((role) => hasPlatformRole(session, role));
-    if (!hasAnyAdminRole) {
+    const hasDbAdminPerms =
+      (session.platformRoles?.length ?? 0) > 0 &&
+      (session.platformPermissions?.length ?? 0) > 0;
+    if (!hasAnyAdminRole && !hasDbAdminPerms) {
       return { allowed: false, reason: "forbidden" };
     }
   }
@@ -99,8 +106,8 @@ export function validateAdminAccess(
  * 1. Valid authenticated Supabase Auth session.
  * 2. Active profile account status ("active").
  *
- * Redirects unauthenticated requests to /customer/login.
- * Redirects inactive or suspended accounts to /customer/login?error=account_inactive.
+ * Redirects unauthenticated requests to /login.
+ * Redirects inactive or suspended accounts to /login?error=account_inactive.
  */
 export async function requireCustomerSession(
   returnUrl: string = "/customer/account"
@@ -110,9 +117,9 @@ export async function requireCustomerSession(
 
   if (!decision.allowed) {
     if (decision.reason === "unauthenticated") {
-      redirect(`/customer/login?returnUrl=${encodeURIComponent(returnUrl)}`);
+      redirect(`/login?returnUrl=${encodeURIComponent(returnUrl)}`);
     } else {
-      redirect(`/customer/login?error=${decision.reason}&returnUrl=${encodeURIComponent(returnUrl)}`);
+      redirect(`/login?error=${decision.reason}&returnUrl=${encodeURIComponent(returnUrl)}`);
     }
   }
 
@@ -146,6 +153,17 @@ export async function requireSellerSession(
   }
 
   return session!;
+}
+
+/**
+ * Enforces live active membership for a specific target showroom (`targetShopId`).
+ * Immediately denies access if the user's membership in `targetShopId` was revoked.
+ */
+export async function requireShopMembership(
+  targetShopId: string,
+  returnUrl: string = "/seller/dashboard"
+): Promise<AppSession> {
+  return requireSellerSession(returnUrl, targetShopId);
 }
 
 /**

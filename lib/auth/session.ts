@@ -25,6 +25,14 @@ export interface AppShopMembership {
   };
 }
 
+export interface AuthAssurance {
+  aal: "aal1" | "aal2";
+  hasMfa: boolean;
+  lastSignInAt: string | null;
+  authAgeSeconds: number | null;
+  isFreshAuth: boolean;
+}
+
 export interface AppSession {
   user: {
     id: string;
@@ -34,6 +42,35 @@ export interface AppSession {
   profile: AppProfile | null;
   shopMemberships: AppShopMembership[];
   platformRoles: string[];
+  platformPermissions?: string[];
+  authAssurance?: AuthAssurance;
+}
+
+const FRESH_AUTH_WINDOW_SECONDS = 30 * 60;
+
+export function buildAuthAssurance(
+  lastSignInAt?: string | null,
+  aal: "aal1" | "aal2" = "aal1"
+): AuthAssurance {
+  const normalizedAal = aal === "aal2" ? "aal2" : "aal1";
+  let authAgeSeconds: number | null = null;
+  let isFreshAuth = false;
+
+  if (lastSignInAt) {
+    const parsedMs = Date.parse(lastSignInAt);
+    if (Number.isFinite(parsedMs)) {
+      authAgeSeconds = Math.floor((Date.now() - parsedMs) / 1000);
+      isFreshAuth = authAgeSeconds >= -60 && authAgeSeconds <= FRESH_AUTH_WINDOW_SECONDS;
+    }
+  }
+
+  return {
+    aal: normalizedAal,
+    hasMfa: normalizedAal === "aal2",
+    lastSignInAt: lastSignInAt ?? null,
+    authAgeSeconds,
+    isFreshAuth: normalizedAal === "aal2" || isFreshAuth,
+  };
 }
 
 /**
@@ -116,8 +153,91 @@ export async function getCurrentSession(): Promise<AppSession | null> {
       }),
     ]);
 
+    let activeProfile = profile;
+
+    // Resilient Profile Provisioning / Self-Healing:
+    // If authenticated user exists but public.profiles record is missing,
+    // safely provision it using verified Supabase Auth user identity.
+    if (!activeProfile) {
+      const meta = user.user_metadata || {};
+      const fallbackName =
+        (meta.full_name as string) ||
+        (meta.name as string) ||
+        (user.email ? user.email.split("@")[0] : "Customer");
+      const fallbackAvatar =
+        (meta.avatar_url as string) || (meta.picture as string) || null;
+
+      try {
+        activeProfile = await db.profile.upsert({
+          where: { id: user.id },
+          update: {},
+          create: {
+            id: user.id,
+            email: user.email ? user.email.toLowerCase().trim() : null,
+            phone: user.phone || null,
+            displayName: fallbackName,
+            avatarPath: fallbackAvatar,
+            accountStatus: "active",
+          },
+        });
+      } catch (upsertErr) {
+        console.error("[SESSION] Failed to auto-provision missing profile in session:", upsertErr);
+      }
+    } else {
+      // Enrich placeholder display name if provider metadata gives full name
+      const meta = user.user_metadata || {};
+      const googleName = (meta.full_name as string) || (meta.name as string);
+      const googleAvatar = (meta.avatar_url as string) || (meta.picture as string);
+      if (googleName && (!activeProfile.displayName || activeProfile.displayName === user.email?.split("@")[0])) {
+        try {
+          activeProfile = await db.profile.update({
+            where: { id: user.id },
+            data: {
+              displayName: googleName,
+              ...(googleAvatar && !activeProfile.avatarPath ? { avatarPath: googleAvatar } : {}),
+            },
+          });
+        } catch {
+          // Ignore transient update race
+        }
+      }
+    }
+
     // Account Status Invariant: If profile is missing or not active, clear privileged memberships and roles
-    const isProfileActive = profile?.accountStatus === "active";
+    const isProfileActive = activeProfile?.accountStatus === "active";
+    const resolvedRoles = isProfileActive ? roleAssignments.map((r) => r.roleCode) : [];
+    let resolvedPermissions: string[] = [];
+    if (isProfileActive && resolvedRoles.length > 0 && db.platformRolePermission?.findMany) {
+      try {
+        const permRows = await db.platformRolePermission.findMany({
+          where: { roleCode: { in: resolvedRoles } },
+          select: { permission: { select: { code: true } } },
+        });
+        resolvedPermissions = Array.from(new Set(permRows.map((p) => p.permission.code)));
+      } catch {
+        resolvedPermissions = [];
+      }
+    }
+
+    let currentAal: "aal1" | "aal2" = "aal1";
+    try {
+      const mfaClient = (supabase.auth as unknown as {
+        mfa?: { getAuthenticatorAssuranceLevel?: () => Promise<{ data?: { currentLevel?: string | null } | null }> };
+      })?.mfa;
+      if (mfaClient?.getAuthenticatorAssuranceLevel) {
+        const { data: aalData } = await mfaClient.getAuthenticatorAssuranceLevel();
+        if (aalData?.currentLevel === "aal2") {
+          currentAal = "aal2";
+        }
+      }
+    } catch {
+      currentAal = "aal1";
+    }
+
+    const authAssurance = buildAuthAssurance(
+      (user as { last_sign_in_at?: string | null }).last_sign_in_at ?? null,
+      currentAal
+    );
 
     return {
       user: {
@@ -125,14 +245,14 @@ export async function getCurrentSession(): Promise<AppSession | null> {
         email: user.email,
         phone: user.phone,
       },
-      profile: profile
+      profile: activeProfile
         ? {
-            id: profile.id,
-            displayName: profile.displayName,
-            email: profile.email,
-            phone: profile.phone,
-            accountStatus: profile.accountStatus,
-            avatarPath: profile.avatarPath,
+            id: activeProfile.id,
+            displayName: activeProfile.displayName,
+            email: activeProfile.email,
+            phone: activeProfile.phone,
+            accountStatus: activeProfile.accountStatus,
+            avatarPath: activeProfile.avatarPath,
           }
         : null,
       shopMemberships: isProfileActive
@@ -144,9 +264,9 @@ export async function getCurrentSession(): Promise<AppSession | null> {
             shop: m.shop,
           }))
         : [],
-      platformRoles: isProfileActive
-        ? roleAssignments.map((r) => r.roleCode)
-        : [],
+      platformRoles: resolvedRoles,
+      platformPermissions: resolvedPermissions,
+      authAssurance,
     };
   } catch (err) {
     console.error("[SESSION] Error resolving session database state:", err);
@@ -182,7 +302,16 @@ export function hasPlatformRole(session: AppSession | null, roleCode: string): b
   if (!session || !session.profile || session.profile.accountStatus !== "active") {
     return false;
   }
-  return session.platformRoles.includes(roleCode) || session.platformRoles.includes("super_admin");
+  // Distinct functional Founder role checks must NEVER conflate CEO and CTO or fallback to super_admin.
+  if (roleCode === "founder_ceo" || roleCode === "founder_cto") {
+    return session.platformRoles.includes(roleCode);
+  }
+  return (
+    session.platformRoles.includes(roleCode) ||
+    session.platformRoles.includes("founder_ceo") ||
+    session.platformRoles.includes("founder_cto") ||
+    session.platformRoles.includes("super_admin")
+  );
 }
 
 /**

@@ -1,41 +1,26 @@
-# Antigravity Handoff — SwarnaSetu
+# Antigravity Handoff — AURIVON
 
-This folder contains the editable SwarnaSetu marketplace MVP demo. Start by understanding the current structure before making broad changes.
+This folder contains the AURIVON multi-vendor jewellery marketplace codebase (`04-development/Swarna-Setu`). Inspect existing architecture, database schemas, RLS policies, and approved product baselines before making changes.
 
 ## First steps
 
-1. Read `README.md` and inspect the `app/`, `components/`, and `lib/` folders.
-2. Run `npm install`, then `npm run dev`.
-3. Open the customer site at `/`, jeweller workspace at `/seller`, admin dashboard at `/admin`, and account lookup at `/account`.
-4. Run `npm run build` and address any build/type errors before adding functionality.
-5. Keep demo behaviour clearly labelled and do not imply any real payments or notifications are connected.
+1. Read `README.md`, `docs/product/AURIVON_MASTER_BLUEPRINT_v1.0.md`, and `docs/product/AURIVON_FEATURE_GAP_ANALYSIS_v1.5.md`.
+2. Verify local Supabase/Docker is running and inspect `prisma/schema.prisma`, `actions/`, `lib/`, `app/`, and `components/`.
+3. Run `npm install`, then `npm run dev`.
+4. Open the customer storefront at `/`, jeweller portal at `/seller/login`, governance portal at `/admin/login`, and customer portal at `/customer/account`.
+5. Run `npx tsc --noEmit`, `npm run lint`, `npm test`, and `npm run build` before finalizing changes.
 
 ## Current architecture
 
-- Next.js App Router + React + TypeScript.
-- Custom responsive CSS in `app/globals.css`.
-- `components/demo-store.tsx` contains the browser-local demo state and sample-data persistence.
-- `lib/types.ts` defines the domain types.
-- `lib/seed.ts` defines illustrative shops, products, users, orders, notifications and audit entries.
-- No real backend, authentication, payment provider, notification delivery or production authorization exists yet.
+- Next.js App Router + React + TypeScript (`app/`, `components/`).
+- Server Actions & domain services in `actions/` and `lib/` backed by PostgreSQL + Prisma (`prisma/schema.prisma`).
+- Supabase Auth SSR HTTP-only sessions and three-portal route isolation via `middleware.ts` and `lib/auth/`.
+- Brand visual tokens defined in `app/globals.css` (`#FAF8F5` background, `#B38738` gold accent, `#722631` burgundy accent, with `Cormorant Garamond`, `Cinzel`, and `Plus Jakarta Sans`).
+- Web app manifest (`app/manifest.ts`), SVG icon (`public/favicon.svg`), dynamic SEO metadata, and JSON-LD structured data under `lib/seo/`.
 
-## Critical product rules to preserve
+## Critical product & engineering rules to preserve
 
-- An order must remain assigned to the correct shop that owns the product or issued the accepted quotation.
-- The admin dashboard must be able to monitor routing, contact status, order status, and investigate/correct assignment with an audit reason.
-- Shop owners only see their own shop's data in the production design; platform-wide reporting is admin-only.
-- Shops require admin approval before public publication.
-- Admin content changes require a reason and audit trail; real production should preserve before/after versions and notify affected shops as appropriate.
-- Deposits are intended to go directly to the shop owner. Payment-provider setup, refund authority, and settlement/reconciliation rules must be verified before live payments.
-- Use an established authentication provider (Firebase Auth, Clerk, Auth0 or approved alternative); do not invent password storage or session management.
-- Never treat browser `localStorage`, a browser redirect, or a browser-supplied payment status as secure evidence for production.
-
-## Next implementation milestones after the demo is reviewed
-
-1. Capture shopkeeper feedback and finalise workflows.
-2. Select auth provider and PostgreSQL-backed data architecture.
-3. Implement server-side access controls and shop-level tenant isolation.
-4. Move catalogue, profiles, enquiries, quotes, orders, notifications and audit records to the database.
-5. Add secure object storage and file validation for product photos and private design references.
-6. Integrate an appropriate shop-direct deposit payment arrangement, verified webhooks and a controlled refund policy.
-7. Integrate transactional notifications, operational monitoring, backup/restore, load tests and security tests.
+- Every customer-facing page, metadata tag, structured data payload, notification, and legal disclosure must present **AURIVON** as the exclusive marketplace brand.
+- Maintain strict role-based separation and shop-level tenant isolation across Customer, Jeweller, and Admin portals.
+- Never bypass server-side authorization guards, PostgreSQL RLS, or private storage access checks for KYC and unpublished media.
+- Preserve existing database records, migrations (`supabase/migrations/`), legacy browser compatibility keys, and approved historical specification docs under `docs/product/`.

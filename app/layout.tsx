@@ -1,38 +1,72 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Cinzel, Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { DemoStoreProvider } from "@/components/demo-store";
 import { SiteHeader } from "@/components/site-header";
+import { ConsentGoogleAnalytics } from "@/components/analytics/consent-google-analytics";
+import { AnalyticsTracker } from "@/components/analytics/analytics-tracker";
+import { CookieConsentBanner } from "@/components/legal/cookie-consent";
+import { buildRootLayoutMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: { default: "SwarnaSetu — Jewellery, made closer", template: "%s | SwarnaSetu" },
-  description: "Discover trusted local jewellery shops, explore their catalogues, request custom designs and book jewellery for in-store collection.",
-  applicationName: "SwarnaSetu",
-  icons: { icon: "/favicon.svg" },
-  keywords: ["jewellery marketplace", "Nagpur jewellers", "custom jewellery", "gold jewellery"],
-  openGraph: { title: "SwarnaSetu — Jewellery, made closer", description: "Explore local jewellers and book designs directly with the shop.", type: "website" },
+const fontPlusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700", "800"],
+  variable: "--font-plus-jakarta",
+  display: "swap",
+});
+
+const fontCormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-cormorant",
+  display: "swap",
+});
+
+const fontCinzel = Cinzel({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-cinzel",
+  display: "swap",
+});
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FAF8F5" },
+    { media: "(prefers-color-scheme: dark)", color: "#141311" },
+  ],
+  width: "device-width",
+  initialScale: 1,
 };
+
+export function generateMetadata(): Metadata {
+  return buildRootLayoutMetadata(process.env);
+}
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning data-scroll-behavior="smooth">
+    <html
+      lang="en"
+      data-theme="light"
+      suppressHydrationWarning
+      data-scroll-behavior="smooth"
+      className={`${fontPlusJakarta.variable} ${fontCormorant.variable} ${fontCinzel.variable}`}
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("swarnasetu-theme");document.documentElement.dataset.theme=(t==="dark"?"dark":"light");}catch(e){document.documentElement.dataset.theme="light";}})();`,
+            __html: `(function(){try{var t=localStorage.getItem("aurivon-theme")||localStorage.getItem("swarnasetu-theme");if(t!=="dark"&&t!=="light"){t=(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme="light";}})();`,
           }}
-        />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
-          rel="stylesheet"
         />
       </head>
       <body>
+        <ConsentGoogleAnalytics />
         <DemoStoreProvider>
+          <AnalyticsTracker />
           <SiteHeader />
           {children}
+          <CookieConsentBanner />
         </DemoStoreProvider>
       </body>
     </html>

@@ -1,4 +1,5 @@
 import { requireAdminSession } from "@/lib/auth/guards";
+import { loadAdminDashboardWorkspace } from "@/lib/admin/workspace";
 import AdminDashboardView from "../admin-dashboard-view";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
  * and active platform admin role.
  */
 export default async function AdminDashboardPage() {
-  await requireAdminSession("/admin/dashboard");
-  return <AdminDashboardView />;
+  const session = await requireAdminSession("/admin/dashboard");
+  const workspaceProps = await loadAdminDashboardWorkspace(session);
+  return <AdminDashboardView {...workspaceProps} />;
 }

@@ -70,6 +70,7 @@ describe("Module 03: Authentication, Session & Route Protection Suite", () => {
       expect(classifyRoute("/customer/register")).toBe("auth_entry");
       expect(classifyRoute("/seller/login")).toBe("auth_entry");
       expect(classifyRoute("/seller/register")).toBe("auth_entry");
+      expect(classifyRoute("/seller/accept-invite")).toBe("auth_entry");
       expect(classifyRoute("/admin/login")).toBe("auth_entry");
     });
 

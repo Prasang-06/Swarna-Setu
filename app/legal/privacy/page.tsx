@@ -1,178 +1,146 @@
-"use client";
-
+import type { Metadata } from "next";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
-import { ChevronRight, FileText, Lock, Send, ShieldCheck, UserCheck, CheckCircle2 } from "lucide-react";
-import { useDemoStore } from "@/components/demo-store";
+import { ChevronRight, ShieldAlert } from "lucide-react";
 import { SiteFooter } from "@/components/site-footer";
+import { JsonLd } from "@/components/seo/json-ld";
+import { buildLegalMetadata } from "@/lib/seo/metadata";
+import { buildBreadcrumbListJsonLd } from "@/lib/seo/structured-data";
+import { CookiePreferencesTrigger } from "./cookie-preferences-trigger";
+import { PrivacyRequestForm } from "./privacy-request-form";
+
+export const metadata: Metadata = buildLegalMetadata({
+  slug: "privacy",
+  title: "Privacy Policy & Data Rights",
+  description:
+    "How AURIVON processes account data, showroom enquiries, orders, delivery addresses, cookies, and privacy requests.",
+});
 
 export default function PrivacyPolicyPage() {
-  const { showToast } = useDemoStore();
-  const [submitted, setSubmitted] = useState(false);
-  const [requestForm, setRequestForm] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    requestType: "access" as "access" | "correction" | "deletion",
-    details: "",
-  });
-
-  function handleSubmitRequest(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!requestForm.name.trim() || !requestForm.phone.trim()) {
-      showToast("Please provide your name and phone number for identity verification.", "error");
-      return;
-    }
-    setSubmitted(true);
-    showToast(`Privacy request for ${requestForm.requestType.toUpperCase()} submitted. Reference ID generated.`, "success");
-  }
-
   return (
     <>
+      <JsonLd
+        id="jsonld-legal-privacy-breadcrumbs"
+        data={buildBreadcrumbListJsonLd([
+          { name: "Home", pathOrUrl: "/" },
+          { name: "Privacy Policy", pathOrUrl: "/legal/privacy" },
+        ])}
+      />
       <main className="page-shell" id="main-content" style={{ paddingBottom: 60 }}>
         <div className="page-heading">
           <div className="pdp-breadcrumb">
             <Link href="/">Home</Link>
-            <ChevronRight size={12} />
-            <span style={{ color: "var(--ink)", fontWeight: 600 }}>Privacy &amp; Data Rights</span>
+            <ChevronRight size={12} aria-hidden="true" />
+            <span style={{ color: "var(--ink)", fontWeight: 600 }}>Privacy Policy &amp; Data Rights</span>
           </div>
 
           <span className="hero-eyebrow" style={{ marginBottom: 6 }}>
-            Digital Personal Data Protection (DPDP) Compliance Architecture
+            Pre-Launch Privacy Notice · Pending Qualified Legal Counsel Review
           </span>
-          <h1>Privacy Policy &amp; Data Rights Desk</h1>
-          <p style={{ color: "var(--muted)", maxWidth: 680, fontSize: 13, lineHeight: 1.8 }}>
-            How SwarnaSetu safeguards customer contact details, quotation histories and payment metadata in accordance with applicable Indian privacy regulations.
+          <h1>Privacy Policy &amp; Data Rights</h1>
+          <p style={{ color: "var(--muted)", maxWidth: 740, fontSize: 13, lineHeight: 1.8 }}>
+            This notice describes the actual personal data flows implemented across AURIVON ({" "}
+            <a href="https://aurivon.in" style={{ color: "var(--gold-dark)", textDecoration: "underline" }}>
+              aurivon.in
+            </a>
+            ). Final legal entity identifiers, retention durations, and DPO appointments marked below require formal founder sign-off and review by qualified Indian legal counsel prior to public commercial launch.
           </p>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1.1fr 0.9fr", gap: 24, marginBottom: 36, alignItems: "start" }}>
-          {/* Policy Information */}
+        <div className="demo-banner" style={{ marginBottom: 24 }}>
+          <ShieldAlert size={18} aria-hidden="true" />
+          <div>
+            <strong>Legal Counsel &amp; Founder Review Notice:</strong> This draft accurately documents
+            technical data processing in the application today, but it has <strong>not yet been approved by qualified Indian legal counsel</strong> under India&apos;s Digital Personal Data Protection (DPDP) Act, 2023. Items marked <code>[Founder Review Required]</code> must be completed before launch.
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
+            gap: 24,
+            marginBottom: 36,
+            alignItems: "start",
+          }}
+        >
           <div className="panel" style={{ padding: "26px 30px" }}>
             <article style={{ display: "flex", flexDirection: "column", gap: 20, fontSize: 13, lineHeight: 1.8, color: "var(--ink)" }}>
               <section>
-                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>1. Collection of Personal Data</h2>
+                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>
+                  1. Data Fiduciary &amp; Entity Disclosure
+                </h2>
                 <p>
-                  SwarnaSetu collects only information strictly necessary to fulfill quotation requests and in-store showroom appointments: full name, 10-digit mobile number, optional email address, and specific sizing or design references.
+                  <strong>Platform Brand:</strong> AURIVON (https://aurivon.in)<br />
+                  <strong>Legal Entity &amp; CIN:</strong> [Founder Review Required: Confirm registered corporate entity name and CIN/LLPIN]<br />
+                  <strong>Registered Office Address:</strong> [Founder Review Required: Enter complete physical registered address]<br />
+                  <strong>Data Protection / Privacy Contact:</strong> [Founder Review Required: Enter verified DPO / privacy email and phone number]
                 </p>
               </section>
 
               <section>
-                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>2. Strict Partitioning &amp; Restricted Jeweller Access</h2>
+                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>
+                  2. Personal &amp; Commercial Information We Process
+                </h2>
+                <ul style={{ paddingLeft: 18, margin: 0, display: "grid", gap: 6 }}>
+                  <li><strong>Customer Account &amp; Profile Details:</strong> Name, email address, phone number, and account status linked to your Supabase Auth user ID.</li>
+                  <li><strong>Showroom Seller &amp; Onboarding Records:</strong> Owner/staff names, showroom trade and legal names, business address, branches, GSTIN/PAN/BIS hallmark license metadata, and private KYC documents uploaded by applicants.</li>
+                  <li><strong>Orders, Quotations &amp; Enquiries:</strong> Product enquiries, custom jewellery design briefs and reference images, itemized showroom quotations, Direct Buy order items, collection passcodes, and payment status metadata.</li>
+                  <li><strong>Delivery Addresses &amp; Fulfilment Snapshots:</strong> Saved delivery recipient names, street addresses, landmarks, city/state/postal codes, and phone numbers stored in immutable order delivery snapshots when Shop &amp; Deliver is chosen.</li>
+                </ul>
+              </section>
+
+              <section>
+                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>
+                  3. Authentication Providers, Cookies &amp; Consent
+                </h2>
                 <p>
-                  Customer contact details are shared exclusively with the single partner jeweller chosen by the customer for that specific quotation or booking. Competing jewellers cannot access customer inquiries, contact numbers or quotation values.
+                  Authentication supports email/password and optional Google OAuth via Supabase Auth SSR HTTP-only session cookies. Shopping bag (`aurivon-cart-v1`), theme preference (`aurivon-theme`), and consent preferences (`aurivon-cookie-consent-v1` / `aurivon_consent`) are essential functional preferences stored locally in your browser.
+                </p>
+                <p style={{ marginTop: 8 }}>
+                  Optional analytics and campaign attribution trackers are <strong>disabled by default</strong> and activate only when you opt in via Cookie Preferences. Essential authentication cookies remain active so sign-in and checkout security function properly.{" "}
+                  <CookiePreferencesTrigger />
                 </p>
               </section>
 
               <section>
-                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>3. Payment &amp; Banking Credentials</h2>
+                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>
+                  4. Marketplace Analytics &amp; Privacy Minimization
+                </h2>
                 <p>
-                  SwarnaSetu never stores credit card numbers, UPI PINs, or bank account passwords. All payment transactions are routed directly through licensed payment aggregators using tokenized session keys.
+                  AURIVON records internal operational events (product views, category discovery, bag/checkout funnels, and server-verified orders/quotations) in `analytics_events` for showroom and platform reporting. Analytics payloads intentionally exclude email addresses, phone numbers, passwords, tokens, and delivery addresses. When configured and consented, optional Google Analytics 4 (`gtag.js`) operates only under explicit analytics consent.
                 </p>
               </section>
 
               <section>
-                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>4. Data Retention and Erasure</h2>
+                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>
+                  5. Storage Security &amp; Tenant Isolation
+                </h2>
                 <p>
-                  Order quotation records and hallmark verification certificates are retained for statutory tax and audit periods under Indian accounting standards (7 years). Non-transactional marketing cookies and browsing logs expire after 90 days.
+                  Data is stored in PostgreSQL with Row-Level Security (RLS) enforced across customer accounts, partner showrooms, orders, addresses, and KYC ledgers. Private media assets (KYC documents and custom design references) reside in private Supabase Storage buckets accessed only via authenticated authorization checks. Staff rosters expose display names and roles without exposing peer staff phone numbers or private emails.
+                </p>
+              </section>
+
+              <section>
+                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>
+                  6. Service Providers &amp; Showroom Sharing
+                </h2>
+                <p>
+                  Information required to fulfil an enquiry, quotation, collection handover, or delivery is shared strictly with the specific verified partner showroom you transact with. Infrastructure sub-processors include PostgreSQL hosting, Supabase Auth/Storage, transactional email delivery providers, and (only when activated) authorized payment gateways or courier partners.
+                </p>
+              </section>
+
+              <section>
+                <h2 style={{ fontSize: 16, marginBottom: 6, color: "var(--ink)" }}>
+                  7. Retention, Erasure &amp; Customer Requests
+                </h2>
+                <p>
+                  [Founder Review Required: Specify statutory retention durations for tax invoices, order/delivery audit logs, inactive accounts, and KYC records after closure.] You may submit access, correction, or erasure requests using the adjacent Data Rights form, or reach our Grievance Desk at <Link href="/legal/grievance" style={{ color: "var(--gold-dark)", textDecoration: "underline" }}>/legal/grievance</Link>.
                 </p>
               </section>
             </article>
           </div>
 
-          {/* Privacy Request Intake Form (Requirement 12) */}
-          <div className="panel">
-            <div className="panel-head">
-              <div>
-                <h2>Exercise Your Data Rights</h2>
-                <p>Submit Access, Correction, or Deletion Requests</p>
-              </div>
-              <Lock size={18} color="var(--gold-dark)" />
-            </div>
-
-            <div className="panel-body">
-              {submitted ? (
-                <div style={{ textAlign: "center", padding: "30px 10px" }}>
-                  <CheckCircle2 size={40} color="var(--success)" style={{ margin: "0 auto 12px" }} />
-                  <h3 style={{ fontSize: 16, marginBottom: 6 }}>Request Recorded Successfully</h3>
-                  <p style={{ fontSize: 12.5, color: "var(--muted)", maxWidth: 360, margin: "0 auto 16px" }}>
-                    Your request (Ref: <code>PRV-2026-{Math.floor(100 + Math.random() * 900)}</code>) has been logged in our privacy intake register. Our Data Protection Officer will review and verify your identity within 7 business days.
-                  </p>
-                  <button className="button button--light button--sm" onClick={() => setSubmitted(false)}>
-                    Submit Another Request
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleSubmitRequest}>
-                  <div className="form-grid">
-                    <div className="form-field form-field--full">
-                      <label htmlFor="prv-type">Right You Wish to Exercise *</label>
-                      <select
-                        id="prv-type"
-                        value={requestForm.requestType}
-                        onChange={e => setRequestForm({ ...requestForm, requestType: e.target.value as any })}
-                      >
-                        <option value="access">Access Personal Data &amp; Quotation History</option>
-                        <option value="correction">Correct or Update Phone / Address Records</option>
-                        <option value="deletion">Request Erasure of Non-Statutory Records</option>
-                      </select>
-                    </div>
-
-                    <div className="form-field">
-                      <label htmlFor="prv-name">Full Name *</label>
-                      <input
-                        id="prv-name"
-                        required
-                        value={requestForm.name}
-                        onChange={e => setRequestForm({ ...requestForm, name: e.target.value })}
-                        placeholder="e.g. Sonal Joshi"
-                      />
-                    </div>
-
-                    <div className="form-field">
-                      <label htmlFor="prv-phone">Registered Mobile *</label>
-                      <input
-                        id="prv-phone"
-                        required
-                        type="tel"
-                        value={requestForm.phone}
-                        onChange={e => setRequestForm({ ...requestForm, phone: e.target.value })}
-                        placeholder="9876511001"
-                      />
-                    </div>
-
-                    <div className="form-field form-field--full">
-                      <label htmlFor="prv-email">Email Address</label>
-                      <input
-                        id="prv-email"
-                        type="email"
-                        value={requestForm.email}
-                        onChange={e => setRequestForm({ ...requestForm, email: e.target.value })}
-                        placeholder="sonal@example.com"
-                      />
-                    </div>
-
-                    <div className="form-field form-field--full">
-                      <label htmlFor="prv-details">Details of Request</label>
-                      <textarea
-                        id="prv-details"
-                        rows={3}
-                        value={requestForm.details}
-                        onChange={e => setRequestForm({ ...requestForm, details: e.target.value })}
-                        placeholder="Specify which showroom booking or personal details this request pertains to."
-                      />
-                    </div>
-                  </div>
-
-                  <div className="form-actions" style={{ marginTop: 16 }}>
-                    <button type="submit" className="button button--gold">
-                      <Send size={14} /> Submit Privacy Request
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          </div>
+          <PrivacyRequestForm />
         </div>
       </main>
 

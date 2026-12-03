@@ -942,7 +942,7 @@ export const seedReviews: CustomerReview[] = [
     rating: 5,
     title: "Perfect lightweight daily wear diamonds",
     reviewText:
-      "Superb quality diamonds with IGI certificate. The 5% token deposit on SwarnaSetu made viewing easy and stress-free. In-store staff at Dighori Square were polite and helpful.",
+      "Superb quality diamonds with IGI certificate. The 5% token deposit on AURIVON made viewing easy and stress-free. In-store staff at Dighori Square were polite and helpful.",
     verifiedPurchase: true,
     createdAt: "2026-10-12T18:00:00+05:30",
     status: "Published",

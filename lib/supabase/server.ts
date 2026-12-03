@@ -9,8 +9,22 @@ import { cookies } from "next/headers";
  * STRICT SECURITY INVARIANT:
  * This module is server-only and must never enter browser client bundles.
  */
-export async function createClient() {
-  const cookieStore = await cookies();
+export interface SetCookieItem {
+  name: string;
+  value: string;
+  options: any;
+}
+
+export async function createClient(onSetCookie?: (item: SetCookieItem) => void) {
+  let cookieStore: any;
+  try {
+    cookieStore = await cookies();
+  } catch {
+    cookieStore = {
+      getAll: () => [],
+      set: () => {},
+    };
+  }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321";
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -26,7 +40,11 @@ export async function createClient() {
           getAll() {
             return cookieStore.getAll();
           },
-          setAll() {},
+          setAll(cookiesToSet) {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              if (onSetCookie) onSetCookie({ name, value, options });
+            });
+          },
         },
       });
     }
@@ -40,12 +58,20 @@ export async function createClient() {
       },
       setAll(cookiesToSet) {
         try {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options)
-          );
+          cookiesToSet.forEach(({ name, value, options }) => {
+            cookieStore.set(name, value, options);
+            if (onSetCookie) {
+              onSetCookie({ name, value, options });
+            }
+          });
         } catch {
           // The `setAll` method was called from a Server Component.
           // This is expected and safe when middleware is handling session refresh.
+          if (onSetCookie) {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              onSetCookie({ name, value, options });
+            });
+          }
         }
       },
     },

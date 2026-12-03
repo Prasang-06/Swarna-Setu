@@ -1,9 +1,23 @@
 import { z } from "zod";
+import { GA4_MEASUREMENT_ID_REGEX } from "@/lib/seo/config";
+
+const optionalGaMeasurementId = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z
+    .string()
+    .trim()
+    .regex(
+      GA4_MEASUREMENT_ID_REGEX,
+      "NEXT_PUBLIC_GA_MEASUREMENT_ID must match GA4 format (e.g. G-XXXXXXXXXX)"
+    )
+    .optional()
+);
 
 export const clientEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url("NEXT_PUBLIC_APP_URL must be a valid URL").optional(),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url("NEXT_PUBLIC_SUPABASE_URL must be a valid URL").optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional(),
+  NEXT_PUBLIC_GA_MEASUREMENT_ID: optionalGaMeasurementId,
 });
 
 export type ClientEnv = z.infer<typeof clientEnvSchema>;
@@ -17,6 +31,7 @@ function getStaticClientEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_GA_MEASUREMENT_ID: process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID,
   };
 }
 
@@ -29,6 +44,7 @@ export function validateClientEnv(rawEnv: Record<string, string | undefined> = g
     NEXT_PUBLIC_APP_URL: rawEnv.NEXT_PUBLIC_APP_URL,
     NEXT_PUBLIC_SUPABASE_URL: rawEnv.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: rawEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_GA_MEASUREMENT_ID: rawEnv.NEXT_PUBLIC_GA_MEASUREMENT_ID,
   };
 
   const result = clientEnvSchema.safeParse(filteredInput);
@@ -47,4 +63,3 @@ export function validateClientEnv(rawEnv: Record<string, string | undefined> = g
 export function getClientEnv(): ClientEnv {
   return validateClientEnv(getStaticClientEnv());
 }
-
