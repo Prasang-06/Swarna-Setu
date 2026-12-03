@@ -257,7 +257,7 @@ export function CustomerRegisterView({
           </div>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter compact />
     </>
   );
 }

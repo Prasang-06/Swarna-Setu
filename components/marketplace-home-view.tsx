@@ -342,6 +342,7 @@ export default function MarketplaceHomeView({
         {goldRates && (
           <section
             aria-label="Reference Bullion Rates"
+            className="bullion-strip"
             style={{
               background: "var(--paper-2)",
               borderBottom: "1px solid var(--line)",
@@ -349,7 +350,7 @@ export default function MarketplaceHomeView({
             }}
           >
             <div
-              className="container-wide"
+              className="container-wide bullion-strip-inner"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -359,6 +360,7 @@ export default function MarketplaceHomeView({
               }}
             >
               <div
+                className="bullion-strip-meta"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -378,7 +380,7 @@ export default function MarketplaceHomeView({
                     ? "Authorised Rate Feed"
                     : "Admin Reference / Fallback Rate Board"}
                 </span>
-                <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                <span className="bullion-strip-caption" style={{ fontSize: 12, color: "var(--muted)" }}>
                   {goldRates.rates.length > 0
                     ? `Session: ${goldRates.policySummary.rateSelectionSession} · Indicative estimates include configurable ${goldRates.policySummary.taxLabel} (${goldRates.policySummary.taxRatePercent}% ${goldRates.policySummary.taxDisplayMode}).`
                     : "Dynamic rate-linked gold estimates await Admin manual reference entry or commercial API activation; Seller Fixed prices and Direct Quotes remain active."}
@@ -387,6 +389,7 @@ export default function MarketplaceHomeView({
 
               {goldRates.rates.length > 0 && (
                 <div
+                  className="bullion-strip-rates"
                   style={{
                     display: "flex",
                     gap: 10,
@@ -921,9 +924,10 @@ export default function MarketplaceHomeView({
         </section>
 
         {/* Jeweller Onboarding Callout */}
-        <section className="section">
+        <section className="section home-seller-callout">
           <div className="container-wide">
             <div
+              className="home-seller-callout-card"
               style={{
                 background: "var(--paper-2)",
                 border: "1px solid var(--line)",

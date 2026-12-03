@@ -284,7 +284,7 @@ export function CustomerLoginView({
           </div>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter compact />
     </>
   );
 }

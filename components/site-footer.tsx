@@ -4,7 +4,38 @@ import Link from "next/link";
 import { Award, Gem, MapPin, ShieldCheck, Store } from "lucide-react";
 import { openCookiePreferences } from "@/lib/consent/cookie-consent";
 
-export function SiteFooter() {
+export function SiteFooter({ compact = false }: { compact?: boolean } = {}) {
+  if (compact) {
+    return (
+      <footer className="site-footer site-footer--compact">
+        <div className="container-wide">
+          <div className="footer-bottom" style={{ borderTop: "none", paddingTop: 18, paddingBottom: 18 }}>
+            <span>&copy; {new Date().getFullYear()} AURIVON Marketplace Technologies Pvt. Ltd.</span>
+            <div className="footer-legal-links">
+              <Link href="/legal/about">About</Link>
+              <span aria-hidden="true">·</span>
+              <Link href="/legal/terms">Terms</Link>
+              <span aria-hidden="true">·</span>
+              <Link href="/legal/privacy">Privacy</Link>
+              <span aria-hidden="true">·</span>
+              <Link href="/legal/policies">Policies</Link>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                className="footer-link-btn"
+                onClick={() => openCookiePreferences()}
+              >
+                Cookie Preferences
+              </button>
+              <span aria-hidden="true">·</span>
+              <Link href="/legal/grievance">Grievance Desk</Link>
+            </div>
+          </div>
+        </div>
+      </footer>
+    );
+  }
+
   return (
     <footer className="site-footer">
       <div className="container-wide">

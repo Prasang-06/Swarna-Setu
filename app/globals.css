@@ -4174,6 +4174,39 @@ body {
     align-items: flex-start;
     gap: 8px;
   }
+
+  .section {
+    padding: 40px 0;
+  }
+
+  .section-header {
+    margin-bottom: 20px;
+  }
+
+  .section-header-copy p {
+    display: none;
+  }
+
+  .footer-trust-grid {
+    display: none;
+  }
+
+  .footer-disclaimer {
+    display: none;
+  }
+
+  .site-footer {
+    padding: 36px 0 24px;
+  }
+
+  .footer-inner {
+    gap: 24px;
+    padding-bottom: 24px;
+  }
+
+  .footer-tagline {
+    display: none;
+  }
 }
 
 @media (max-width: 580px) {
@@ -4186,16 +4219,73 @@ body {
     border-radius: 12px !important;
   }
 
+  .hero {
+    padding: 24px 0 32px;
+    gap: 24px;
+  }
+
+  .hero-lead,
+  .hero-proof-strip,
   .hero-floating-card,
   .hero-floating-note {
-    position: static;
-    width: auto;
-    margin-top: 10px;
+    display: none;
   }
 
   .hero-visual-frame {
-    height: auto;
-    min-height: 280px;
+    height: 240px;
+    min-height: 240px;
+  }
+
+  .trust-bar {
+    padding: 14px 0;
+  }
+
+  .trust-bar-inner {
+    gap: 8px;
+    font-size: 11.5px;
+  }
+
+  .bullion-strip {
+    padding: 10px 0 !important;
+  }
+
+  .bullion-strip-caption {
+    display: none;
+  }
+
+  .bullion-strip-rates {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .steps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+
+  .step-card {
+    padding: 16px 12px;
+  }
+
+  .step-card p {
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+
+  .home-seller-callout-card {
+    padding: 28px 18px !important;
+  }
+
+  .footer-links-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 18px 14px;
+  }
+
+  .footer-col {
+    gap: 6px;
   }
 
   .metric-grid {
