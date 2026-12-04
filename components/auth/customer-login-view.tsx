@@ -14,6 +14,7 @@ import { emitSessionUpdated, sanitizeReturnUrl } from "@/lib/catalogue/formatter
 import { SiteFooter } from "@/components/site-footer";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { PortalRoleTabs } from "@/components/auth/portal-role-tabs";
+import { resolveOAuthErrorDisplay } from "@/lib/supabase/config";
 
 const QUERY_ERRORS: Record<string, string> = {
   unauthenticated: "Please sign in to access your customer account.",
@@ -27,12 +28,14 @@ const QUERY_ERRORS: Record<string, string> = {
 export interface CustomerLoginViewProps {
   initialReturnUrl?: string | null;
   initialError?: string | null;
+  initialReason?: string | null;
   initialReset?: boolean;
 }
 
 export function CustomerLoginView({
   initialReturnUrl = null,
   initialError = null,
+  initialReason = null,
   initialReset = false,
 }: CustomerLoginViewProps) {
   const router = useRouter();
@@ -43,7 +46,9 @@ export function CustomerLoginView({
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(errorParam ? QUERY_ERRORS[errorParam] || "Please sign in to continue." : "");
+  const [error, setError] = useState(
+    resolveOAuthErrorDisplay(errorParam, initialReason, QUERY_ERRORS, "Please sign in to continue.")
+  );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {

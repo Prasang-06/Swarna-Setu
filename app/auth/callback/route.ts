@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient as createServerSupabase, type SetCookieItem } from "@/lib/supabase/server";
+import { normalizeSupabaseConfigError } from "@/lib/supabase/config";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
@@ -111,6 +112,9 @@ export async function GET(request: Request) {
     const errorParam = oauthError === "access_denied" ? "oauth_cancelled" : "oauth_failed";
     const redirectUrl = new URL(loginBase, request.url);
     redirectUrl.searchParams.set("error", errorParam);
+    if (errorParam === "oauth_failed") {
+      redirectUrl.searchParams.set("reason", "provider_error");
+    }
     if (returnUrl) redirectUrl.searchParams.set("returnUrl", returnUrl);
     return buildRedirect(redirectUrl);
   }
@@ -135,6 +139,7 @@ export async function GET(request: Request) {
       logger.error("Failed to exchange OAuth code for session", exchangeError, { portal });
       const redirectUrl = new URL(loginBase, request.url);
       redirectUrl.searchParams.set("error", "oauth_failed");
+      redirectUrl.searchParams.set("reason", "code_exchange");
       return buildRedirect(redirectUrl);
     }
 
@@ -151,50 +156,60 @@ export async function GET(request: Request) {
       null;
 
     // 4. Ensure public.profiles record exists (Atomic profile synchronization with Google metadata)
-    let profile = await db.profile.upsert({
-      where: { id: authUser.id },
-      update: {
-        ...(userEmail ? { email: userEmail } : {}),
-        ...(googleAvatar ? { avatarPath: googleAvatar } : {}),
-      },
-      create: {
-        id: authUser.id,
-        email: userEmail,
-        displayName: googleName,
-        avatarPath: googleAvatar,
-        accountStatus: "active",
-      },
-    });
-
-    // Enrich placeholder display name if Google metadata provides a richer name
-    if (googleName && (!profile.displayName || profile.displayName === userEmail?.split("@")[0])) {
-      profile = await db.profile.update({
+    let profile;
+    let session;
+    try {
+      profile = await db.profile.upsert({
         where: { id: authUser.id },
-        data: {
+        update: {
+          ...(userEmail ? { email: userEmail } : {}),
+          ...(googleAvatar ? { avatarPath: googleAvatar } : {}),
+        },
+        create: {
+          id: authUser.id,
+          email: userEmail,
           displayName: googleName,
-          ...(googleAvatar && !profile.avatarPath ? { avatarPath: googleAvatar } : {}),
+          avatarPath: googleAvatar,
+          accountStatus: "active",
         },
       });
-    }
 
-    // 5. Enforce account status (Suspension / Inactivity Check)
-    if (profile.accountStatus !== "active") {
-      logger.warn("Suspended account blocked at Google OAuth callback", {
-        userId: authUser.id,
-        accountStatus: profile.accountStatus,
-      });
-      await supabase.auth.signOut();
+      // Enrich placeholder display name if Google metadata provides a richer name
+      if (googleName && (!profile.displayName || profile.displayName === userEmail?.split("@")[0])) {
+        profile = await db.profile.update({
+          where: { id: authUser.id },
+          data: {
+            displayName: googleName,
+            ...(googleAvatar && !profile.avatarPath ? { avatarPath: googleAvatar } : {}),
+          },
+        });
+      }
+
+      // 5. Enforce account status (Suspension / Inactivity Check)
+      if (profile.accountStatus !== "active") {
+        logger.warn("Suspended account blocked at Google OAuth callback", {
+          userId: authUser.id,
+          accountStatus: profile.accountStatus,
+        });
+        await supabase.auth.signOut();
+        const redirectUrl = new URL(loginBase, request.url);
+        redirectUrl.searchParams.set("error", "account_inactive");
+        return buildRedirect(redirectUrl, { purgeSessionCookies: true });
+      }
+
+      // 6. Load authoritative session state from database
+      session = await loadSessionDirectForUser(
+        authUser.id,
+        authUser.email,
+        authUser.phone
+      );
+    } catch (dbErr: unknown) {
+      logger.error("Database profile sync failed during Google OAuth callback", dbErr, { portal });
       const redirectUrl = new URL(loginBase, request.url);
-      redirectUrl.searchParams.set("error", "account_inactive");
+      redirectUrl.searchParams.set("error", "oauth_failed");
+      redirectUrl.searchParams.set("reason", "db_sync");
       return buildRedirect(redirectUrl, { purgeSessionCookies: true });
     }
-
-    // 6. Load authoritative session state from database
-    const session = await loadSessionDirectForUser(
-      authUser.id,
-      authUser.email,
-      authUser.phone
-    );
 
     if (!hasActiveAccount(session)) {
       await supabase.auth.signOut();
@@ -225,10 +240,15 @@ export async function GET(request: Request) {
       }
 
       // Record administrative audit trail for OAuth sign-in
+      const actorRole = session.platformRoles.includes("founder_ceo")
+        ? "founder_ceo"
+        : session.platformRoles.includes("founder_cto")
+        ? "founder_cto"
+        : session.platformRoles[0] ?? "admin";
       await db.auditLog.create({
         data: {
           actorId: authUser.id,
-          actorRole: session.platformRoles[0] ?? "admin",
+          actorRole,
           action: "admin.session.login_oauth",
           entityType: "profile",
           entityId: authUser.id,
@@ -277,6 +297,10 @@ export async function GET(request: Request) {
     logger.error("Unhandled error in Google OAuth callback", err, { portal });
     const redirectUrl = new URL(loginBase, request.url);
     redirectUrl.searchParams.set("error", "oauth_failed");
+    redirectUrl.searchParams.set(
+      "reason",
+      normalizeSupabaseConfigError(err) ? "config_missing" : "code_exchange"
+    );
     return buildRedirect(redirectUrl);
   }
 }

@@ -9,13 +9,14 @@ export const metadata: Metadata = {
 };
 
 export default async function CustomerLoginPage(props: {
-  searchParams?: Promise<{ returnUrl?: string; error?: string; reset?: string }>;
+  searchParams?: Promise<{ returnUrl?: string; error?: string; reason?: string; reset?: string }>;
 }) {
   const sp = props.searchParams ? await props.searchParams : {};
   return (
     <CustomerLoginView
       initialReturnUrl={typeof sp.returnUrl === "string" ? sp.returnUrl : null}
       initialError={typeof sp.error === "string" ? sp.error : null}
+      initialReason={typeof sp.reason === "string" ? sp.reason : null}
       initialReset={sp.reset === "success"}
     />
   );

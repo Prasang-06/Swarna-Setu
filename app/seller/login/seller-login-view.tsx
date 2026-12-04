@@ -13,6 +13,7 @@ import {
 import { emitSessionUpdated, sanitizeReturnUrl } from "@/lib/catalogue/formatters";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { PortalRoleTabs } from "@/components/auth/portal-role-tabs";
+import { resolveOAuthErrorDisplay } from "@/lib/supabase/config";
 
 const SELLER_QUERY_ERRORS: Record<string, string> = {
   no_active_shop: "Your account does not currently have an active jeweller showroom membership.",
@@ -27,12 +28,14 @@ const SELLER_QUERY_ERRORS: Record<string, string> = {
 export interface SellerLoginViewProps {
   initialReturnUrl?: string | null;
   initialError?: string | null;
+  initialReason?: string | null;
   initialReset?: boolean;
 }
 
 export function SellerLoginView({
   initialReturnUrl = null,
   initialError = null,
+  initialReason = null,
   initialReset = false,
 }: SellerLoginViewProps) {
   const router = useRouter();
@@ -43,7 +46,9 @@ export function SellerLoginView({
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(errorParam ? SELLER_QUERY_ERRORS[errorParam] || "Sign in required." : "");
+  const [error, setError] = useState(
+    resolveOAuthErrorDisplay(errorParam, initialReason, SELLER_QUERY_ERRORS, "Sign in required.")
+  );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {

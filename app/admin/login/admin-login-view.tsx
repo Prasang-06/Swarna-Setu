@@ -13,6 +13,7 @@ import {
 import { emitSessionUpdated, sanitizeReturnUrl } from "@/lib/catalogue/formatters";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { PortalRoleTabs } from "@/components/auth/portal-role-tabs";
+import { resolveOAuthErrorDisplay } from "@/lib/supabase/config";
 
 const ADMIN_QUERY_ERRORS: Record<string, string> = {
   forbidden:
@@ -27,12 +28,14 @@ const ADMIN_QUERY_ERRORS: Record<string, string> = {
 export interface AdminLoginViewProps {
   initialReturnUrl?: string | null;
   initialError?: string | null;
+  initialReason?: string | null;
   initialReset?: boolean;
 }
 
 export function AdminLoginView({
   initialReturnUrl = null,
   initialError = null,
+  initialReason = null,
   initialReset = false,
 }: AdminLoginViewProps) {
   const router = useRouter();
@@ -43,7 +46,9 @@ export function AdminLoginView({
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(errorParam ? ADMIN_QUERY_ERRORS[errorParam] || "Administrator authentication required." : "");
+  const [error, setError] = useState(
+    resolveOAuthErrorDisplay(errorParam, initialReason, ADMIN_QUERY_ERRORS, "Administrator authentication required.")
+  );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
