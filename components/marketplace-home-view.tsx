@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  HelpCircle,
   MapPin,
   Search,
   ShieldCheck,
@@ -28,6 +29,11 @@ import type { SerializedProduct } from "@/actions/catalogue";
 import { getProductRecommendationsAction } from "@/actions/discovery";
 import { submitEnquiryAction, type SerializedEnquiry } from "@/actions/enquiries";
 import { getSessionSummaryAction } from "@/actions/auth";
+import {
+  MATERIAL_DISCOVERY_TILES,
+  PRICE_BUDGET_TIERS,
+} from "@/lib/discovery/navigation";
+import { DEFAULT_HOMEPAGE_SECTION_CONFIG } from "@/lib/discovery/merchandising-config";
 import type { HomepageDiscoveryPayload } from "@/lib/discovery/types";
 import { sanitizePublicMediaUrl } from "@/lib/media/url";
 import {
@@ -69,13 +75,27 @@ export default function MarketplaceHomeView({
   const {
     shops,
     featuredCategories,
-    popularCollections,
     featuredProducts,
     recentProducts,
     goldRates,
     totalActiveProducts,
     totalActiveShops,
+    dailyWearProducts = [],
+    weddingOccasionProducts = [],
+    trendingProducts = [],
+    under50kProducts = [],
+    curatedCollections = [],
+    merchandisingConfig = DEFAULT_HOMEPAGE_SECTION_CONFIG,
   } = initialPayload;
+
+  const activeCategoryTiles = featuredCategories.filter(
+    (c) => (c.productCount ?? 0) > 0
+  );
+  const categoryDisplayTiles =
+    activeCategoryTiles.length > 0 ? activeCategoryTiles : featuredCategories;
+
+  const showcaseProducts =
+    trendingProducts.length > 0 ? trendingProducts : featuredProducts;
 
   const [recommendedProducts, setRecommendedProducts] = useState<
     SerializedProduct[]
@@ -244,9 +264,9 @@ export default function MarketplaceHomeView({
                 <Link className="button button--gold" href="/search">
                   Explore Collection <ArrowRight size={15} />
                 </Link>
-                <a className="button button--quiet" href="#shops">
-                  Meet Our Jewellers
-                </a>
+                <Link className="button button--quiet" href="/shops">
+                  Explore Jewellers
+                </Link>
                 <button
                   type="button"
                   className="button button--light"
@@ -443,133 +463,115 @@ export default function MarketplaceHomeView({
           </section>
         )}
 
-        {/* Featured DB-Driven Categories */}
-        <section className="section" id="categories" aria-labelledby="cat-title">
-          <div className="container-wide">
-            <div className="section-header">
-              <div className="section-header-copy">
-                <span className="kicker">Discover by Category</span>
-                <h2 id="cat-title">Crafted for Every Occasion.</h2>
-                <p>
-                  Browse active jewellery categories crafted by Nagpur&apos;s
-                  verified neighbourhood jewellers.
-                </p>
-              </div>
-              <Link className="text-link" href="/category/all">
-                View all pieces <ArrowRight size={14} />
-              </Link>
-            </div>
-
-            {featuredCategories.length > 0 ? (
-              <div className="category-tiles-grid">
-                {featuredCategories.map((cat) => {
-                  const meta =
-                    CATEGORY_PRESENTATION_METADATA[cat.slug.toLowerCase()];
-                  const fallbackCatImg =
-                    meta?.heroImg || DEFAULT_CATEGORY_HERO_IMAGE;
-                  return (
-                    <Link
-                      key={cat.id}
-                      href={`/category/${cat.slug}`}
-                      className="category-tile"
-                    >
-                      <div className="category-tile-art">
-                        <img
-                          src={
-                            sanitizePublicMediaUrl(cat.imageUrl, fallbackCatImg) ||
-                            fallbackCatImg
-                          }
-                          alt={cat.name}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </div>
-                      <strong>{cat.name}</strong>
-                      <span>
-                        {cat.productCount ?? 0}{" "}
-                        {(cat.productCount ?? 0) === 1 ? "piece" : "pieces"}
-                        {meta?.subtitle ? ` · ${meta.subtitle}` : ""}
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            ) : !initialError ? (
-              <EmptyState
-                title="Categories are updating"
-                description="Use full catalogue search to explore all active pieces."
-              />
-            ) : null}
-
-            <div
-              style={{
-                display: "flex",
-                gap: 8,
-                flexWrap: "wrap",
-                marginTop: 22,
-                alignItems: "center",
-              }}
-            >
-              {QUICK_DISCOVERY_LINKS.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="facet-pill-btn"
-                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Popular Collections */}
-        {popularCollections.length > 0 && (
-          <section
-            className="section section--alt"
-            aria-labelledby="collections-title"
-          >
+        {/* 1. Shop by Category */}
+        {merchandisingConfig.showCategorySection && (
+          <section className="section" id="categories" aria-labelledby="cat-title">
             <div className="container-wide">
               <div className="section-header">
                 <div className="section-header-copy">
-                  <span className="kicker">Curated Focus</span>
-                  <h2 id="collections-title">Popular Jewellery Collections.</h2>
+                  <span className="kicker">Discover by Category</span>
+                  <h2 id="cat-title">Shop by Category.</h2>
                   <p>
-                    Explore trending heirloom and contemporary collections with
-                    live verified availability.
+                    Browse rings, earrings, necklaces, bangles, mangalsutras, and
+                    heirloom sets from verified local jewellers.
                   </p>
                 </div>
-                <Link className="text-link" href="/search">
-                  Search &amp; filter all <Search size={14} />
+                <Link className="text-link" href="/category/all">
+                  All categories <ArrowRight size={14} />
                 </Link>
               </div>
 
-              <div className="category-tiles-grid">
-                {popularCollections.map((col) => (
+              {categoryDisplayTiles.length > 0 ? (
+                <div className="category-tiles-grid">
+                  {categoryDisplayTiles.map((cat) => {
+                    const meta =
+                      CATEGORY_PRESENTATION_METADATA[cat.slug.toLowerCase()];
+                    const fallbackCatImg =
+                      meta?.heroImg || DEFAULT_CATEGORY_HERO_IMAGE;
+                    return (
+                      <Link
+                        key={cat.id}
+                        href={`/category/${cat.slug}`}
+                        className="category-tile"
+                      >
+                        <div className="category-tile-art">
+                          <img
+                            src={
+                              sanitizePublicMediaUrl(cat.imageUrl, fallbackCatImg) ||
+                              fallbackCatImg
+                            }
+                            alt={cat.name}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        </div>
+                        <strong>{cat.name}</strong>
+                        <span>
+                          {cat.productCount ?? 0}{" "}
+                          {(cat.productCount ?? 0) === 1 ? "piece" : "pieces"}
+                          {meta?.subtitle ? ` · ${meta.subtitle}` : ""}
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : !initialError ? (
+                <EmptyState
+                  title="Categories are updating"
+                  description="Use full catalogue search to explore all active pieces."
+                />
+              ) : null}
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  marginTop: 22,
+                  alignItems: "center",
+                }}
+              >
+                {QUICK_DISCOVERY_LINKS.map((item) => (
                   <Link
-                    key={col.slug}
-                    href={col.href}
-                    className="category-tile"
+                    key={item.href}
+                    href={item.href}
+                    className="facet-pill-btn"
+                    style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
                   >
-                    <div className="category-tile-art">
-                      <img
-                        src={
-                          sanitizePublicMediaUrl(
-                            col.imageUrl,
-                            DEFAULT_CATEGORY_HERO_IMAGE
-                          ) || DEFAULT_CATEGORY_HERO_IMAGE
-                        }
-                        alt={col.title}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    </div>
-                    <strong>{col.title}</strong>
-                    <span>
-                      {col.productCount}{" "}
-                      {col.productCount === 1 ? "piece" : "pieces"} ·{" "}
-                      {col.subtitle}
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 2. Shop by Material */}
+        {merchandisingConfig.showMaterialSection && (
+          <section className="section section--alt" id="materials" aria-labelledby="material-title">
+            <div className="container-wide">
+              <div className="section-header">
+                <div className="section-header-copy">
+                  <span className="kicker">Pure Metals &amp; Styles</span>
+                  <h2 id="material-title">Shop by Material.</h2>
+                  <p>
+                    Jump straight to 22K gold, fine diamonds, 925 sterling silver,
+                    precious gemstones, or ready-to-buy fashion jewellery.
+                  </p>
+                </div>
+                <Link className="text-link" href="/search">
+                  Explore all materials <ArrowRight size={14} />
+                </Link>
+              </div>
+
+              <div className="material-cards-grid">
+                {MATERIAL_DISCOVERY_TILES.map((mat) => (
+                  <Link key={mat.slug} href={mat.href} className="material-card">
+                    <span className="material-tag">{mat.accentTag}</span>
+                    <strong>{mat.label}</strong>
+                    <p>{mat.subtitle}</p>
+                    <span className="material-cta">
+                      Browse <ArrowRight size={12} />
                     </span>
                   </Link>
                 ))}
@@ -578,79 +580,115 @@ export default function MarketplaceHomeView({
           </section>
         )}
 
-        {/* Featured Jewellery Pieces */}
-        <section
-          className="section"
-          id="discover"
-          aria-labelledby="discover-title"
-        >
-          <div className="container-wide">
-            <div className="section-header">
-              <div className="section-header-copy">
-                <span className="kicker">Featured Showcase</span>
-                <h2 id="discover-title">Explore Verified Pieces.</h2>
-                <p>
-                  Inspect hallmark weights and approved pricing estimates, or
-                  open faceted search across the complete marketplace.
-                </p>
-              </div>
-              <Link href="/search" className="button button--gold button--sm">
-                Search All {totalActiveProducts} Pieces{" "}
-                <ArrowRight size={13} />
-              </Link>
-            </div>
-
-            {featuredProducts.length > 0 ? (
-              <div className="products-grid">
-                {featuredProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    onEnquire={(p) => openEnquiryModal(p, false)}
-                  />
-                ))}
-              </div>
-            ) : initialError ? (
-              <ErrorState
-                title="Featured jewellery could not be loaded"
-                message={initialError}
-                onRetry={() => router.refresh()}
-              />
-            ) : (
-              <EmptyState
-                title="No verified pieces published yet"
-                description="Approved showcase items from Nagpur showrooms will appear here once published."
-              />
-            )}
-          </div>
-        </section>
-
-        {/* Recommended For You */}
-        {recommendedProducts.length > 0 && (
-          <section
-            className="section section--alt"
-            aria-labelledby="recommended-title"
-          >
+        {/* 3. Shop by Budget */}
+        {merchandisingConfig.showBudgetSection && (
+          <section className="section" id="budget" aria-labelledby="budget-title">
             <div className="container-wide">
               <div className="section-header">
                 <div className="section-header-copy">
-                  <span className="kicker">Tailored Selections</span>
-                  <h2 id="recommended-title">Recommended For You</h2>
+                  <span className="kicker">Price-Led Discovery</span>
+                  <h2 id="budget-title">Shop by Budget.</h2>
                   <p>
-                    {recentlyViewedIds.length > 0
-                      ? "Picked from verified showrooms based on pieces you recently explored."
-                      : "Distinct handcrafted highlights across Nagpur's verified categories."}
+                    Filter verified listings with confirmed active pricing across
+                    showrooms. Quotation-required pieces remain available for direct
+                    custom enquiry.
                   </p>
                 </div>
-                <Link className="text-link" href="/search">
-                  View more <ArrowRight size={14} />
+                <Link className="text-link" href="/collections/under-50k">
+                  Browse Under ₹50K <ArrowRight size={14} />
                 </Link>
               </div>
 
-              <div className="products-grid">
-                {recommendedProducts.map((product) => (
+              <div className="budget-tier-grid">
+                {PRICE_BUDGET_TIERS.map((tier) => (
+                  <Link key={tier.slug} href={tier.href} className="budget-tier-card">
+                    <strong>{tier.label}</strong>
+                    <span>{tier.description}</span>
+                    <span className="budget-tier-arrow">
+                      View pieces <ArrowRight size={12} />
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 4. Featured Collections */}
+        {merchandisingConfig.showCollectionsSection &&
+          curatedCollections.length > 0 && (
+            <section
+              className="section section--alt"
+              id="collections"
+              aria-labelledby="collections-title"
+            >
+              <div className="container-wide">
+                <div className="section-header">
+                  <div className="section-header-copy">
+                    <span className="kicker">Multi-Showroom Edits</span>
+                    <h2 id="collections-title">Curated Jewellery Collections.</h2>
+                    <p>
+                      Discover Daily Wear, Bridal, Festive, Modern Minimal,
+                      Traditional Craft, and Gifting edits across independent
+                      jewellers.
+                    </p>
+                  </div>
+                  <Link className="text-link" href="/collections">
+                    View all collections <ArrowRight size={14} />
+                  </Link>
+                </div>
+
+                <div className="collections-rail-grid">
+                  {curatedCollections.slice(0, 8).map((col) => (
+                    <Link key={col.slug} href={col.href} className="category-tile">
+                      <div className="category-tile-art">
+                        <img
+                          src={
+                            sanitizePublicMediaUrl(
+                              col.imageUrl,
+                              DEFAULT_CATEGORY_HERO_IMAGE
+                            ) || DEFAULT_CATEGORY_HERO_IMAGE
+                          }
+                          alt={col.title}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      </div>
+                      <strong>{col.title}</strong>
+                      <span>
+                        {col.productCount > 0
+                          ? `${col.productCount} piece${col.productCount === 1 ? "" : "s"} · `
+                          : ""}
+                        {col.subtitle}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+        {/* 5. Daily Wear Jewellery (Data-Driven, Auto-Hidden if Empty) */}
+        {merchandisingConfig.showDailyWearSection && dailyWearProducts.length > 0 && (
+          <section className="section" aria-labelledby="daily-wear-title">
+            <div className="container-wide">
+              <div className="section-header">
+                <div className="section-header-copy">
+                  <span className="kicker">Everyday Essentials</span>
+                  <h2 id="daily-wear-title">Daily Wear Selection.</h2>
+                  <p>
+                    Light-weight rings, office studs, chains, and wearable everyday
+                    jewellery across verified showrooms.
+                  </p>
+                </div>
+                <Link className="text-link" href="/collections/daily-wear">
+                  Explore Daily Wear <ArrowRight size={14} />
+                </Link>
+              </div>
+              <div className="products-grid home-product-rail">
+                {dailyWearProducts.map((product) => (
                   <ProductCard
-                    key={product.id}
+                    key={`daily-${product.id}`}
                     product={product}
                     onEnquire={(p) => openEnquiryModal(p, false)}
                   />
@@ -660,27 +698,183 @@ export default function MarketplaceHomeView({
           </section>
         )}
 
-        {/* Verified Neighbourhood Jewellers */}
-        <section
-          className="section"
-          id="shops"
-          aria-labelledby="shops-title"
-        >
-          <div className="container-wide">
-            <div className="section-header">
-              <div className="section-header-copy">
-                <span className="kicker">Meet the Makers</span>
-                <h2 id="shops-title">Verified Neighbourhood Jewellers.</h2>
-                <p>
-                  Every public showroom has been approved by Platform
-                  Administration. Unverified or pending ateliers are excluded
-                  until verification passes.
-                </p>
+        {/* 6. Wedding & Occasion Jewellery (Data-Driven, Auto-Hidden if Empty) */}
+        {merchandisingConfig.showWeddingOccasionSection &&
+          weddingOccasionProducts.length > 0 && (
+            <section className="section section--alt" aria-labelledby="wedding-title">
+              <div className="container-wide">
+                <div className="section-header">
+                  <div className="section-header-copy">
+                    <span className="kicker">Bridal &amp; Ceremonial</span>
+                    <h2 id="wedding-title">Wedding &amp; Occasion Edit.</h2>
+                    <p>
+                      Heirloom necklaces, chokers, bangles, and engagement pieces
+                      for showroom consultation or direct enquiry.
+                    </p>
+                  </div>
+                  <Link className="text-link" href="/collections/wedding">
+                    Explore Wedding Edit <ArrowRight size={14} />
+                  </Link>
+                </div>
+                <div className="products-grid home-product-rail">
+                  {weddingOccasionProducts.map((product) => (
+                    <ProductCard
+                      key={`wedding-${product.id}`}
+                      product={product}
+                      onEnquire={(p) => openEnquiryModal(p, false)}
+                    />
+                  ))}
+                </div>
               </div>
-              <span className="badge badge--gold">
-                <MapPin size={12} /> Nagpur Pilot
-              </span>
+            </section>
+          )}
+
+        {/* 7. Trending Jewellery / Featured Showcase */}
+        {merchandisingConfig.showTrendingSection && (
+          <section
+            className="section"
+            id="discover"
+            aria-labelledby="discover-title"
+          >
+            <div className="container-wide">
+              <div className="section-header">
+                <div className="section-header-copy">
+                  <span className="kicker">Trending Across Jewellers</span>
+                  <h2 id="discover-title">Trending &amp; Featured Pieces.</h2>
+                  <p>
+                    Inspect weight specs, Direct Buy eligibility, and showroom
+                    pricing across verified Nagpur showrooms.
+                  </p>
+                </div>
+                <Link href="/search" className="button button--gold button--sm">
+                  Search All {totalActiveProducts} Pieces{" "}
+                  <ArrowRight size={13} />
+                </Link>
+              </div>
+
+              {showcaseProducts.length > 0 ? (
+                <div className="products-grid">
+                  {showcaseProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      onEnquire={(p) => openEnquiryModal(p, false)}
+                    />
+                  ))}
+                </div>
+              ) : initialError ? (
+                <ErrorState
+                  title="Featured jewellery could not be loaded"
+                  message={initialError}
+                  onRetry={() => router.refresh()}
+                />
+              ) : (
+                <EmptyState
+                  title="No verified pieces published yet"
+                  description="Approved showcase items from Nagpur showrooms will appear here once published."
+                />
+              )}
             </div>
+          </section>
+        )}
+
+        {/* 8. Under ₹50K Finds (Data-Driven, Auto-Hidden if Empty) */}
+        {merchandisingConfig.showUnder50kSection && under50kProducts.length > 0 && (
+          <section className="section section--alt" aria-labelledby="under50k-title">
+            <div className="container-wide">
+              <div className="section-header">
+                <div className="section-header-copy">
+                  <span className="kicker">Smart Budget Picks</span>
+                  <h2 id="under50k-title">Verified Pieces Under ₹50,000.</h2>
+                  <p>
+                    Ready-to-buy and priced fine jewellery verified at ₹50,000 or
+                    below across participating showrooms.
+                  </p>
+                </div>
+                <Link className="text-link" href="/collections/under-50k">
+                  Shop Under ₹50K <ArrowRight size={14} />
+                </Link>
+              </div>
+
+              <div className="products-grid home-product-rail">
+                {under50kProducts.map((product) => (
+                  <ProductCard
+                    key={`u50-${product.id}`}
+                    product={product}
+                    onEnquire={(p) => openEnquiryModal(p, false)}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 9. Recommended / Recently Viewed */}
+        {merchandisingConfig.showRecentlyViewedSection &&
+          recommendedProducts.length > 0 && (
+            <section
+              className="section"
+              aria-labelledby="recommended-title"
+            >
+              <div className="container-wide">
+                <div className="section-header">
+                  <div className="section-header-copy">
+                    <span className="kicker">
+                      {recentlyViewedIds.length > 0
+                        ? "Based on Your Browsing"
+                        : "Tailored Selections"}
+                    </span>
+                    <h2 id="recommended-title">
+                      {recentlyViewedIds.length > 0
+                        ? "Inspired by Your Recently Viewed"
+                        : "Recommended For You"}
+                    </h2>
+                    <p>
+                      {recentlyViewedIds.length > 0
+                        ? "Picked from verified showrooms based on pieces you recently explored."
+                        : "Distinct handcrafted highlights across Nagpur's verified categories."}
+                    </p>
+                  </div>
+                  <Link className="text-link" href="/search">
+                    View more <ArrowRight size={14} />
+                  </Link>
+                </div>
+
+                <div className="products-grid home-product-rail">
+                  {recommendedProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      onEnquire={(p) => openEnquiryModal(p, false)}
+                    />
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+        {/* 10. Featured Jewellers & Independent Showrooms Directory */}
+        {merchandisingConfig.showFeaturedJewellersSection && (
+          <section
+            className="section section--alt"
+            id="shops"
+            aria-labelledby="shops-title"
+          >
+            <div className="container-wide">
+              <div className="section-header">
+                <div className="section-header-copy">
+                  <span className="kicker">Explore Independent Shops</span>
+                  <h2 id="shops-title">Verified Neighbourhood Jewellers.</h2>
+                  <p>
+                    Every public showroom has been reviewed and approved by Platform
+                    Administration. Visit each jeweller&apos;s digital storefront
+                    or contact them directly.
+                  </p>
+                </div>
+                <Link href="/shops" className="button button--light button--sm">
+                  View All {totalActiveShops} Jewellers <ArrowRight size={13} />
+                </Link>
+              </div>
 
             {shops.length > 0 ? (
               <div className="jeweller-showcase-grid">
@@ -787,29 +981,30 @@ export default function MarketplaceHomeView({
             )}
           </div>
         </section>
+        )}
 
-        {/* Recently Added Arrivals */}
-        {recentProducts.length > 0 && (
+        {/* 11. New Arrivals */}
+        {merchandisingConfig.showNewArrivalsSection && recentProducts.length > 0 && (
           <section
-            className="section section--alt"
+            className="section"
             aria-labelledby="recent-title"
           >
             <div className="container-wide">
               <div className="section-header">
                 <div className="section-header-copy">
                   <span className="kicker">Latest Additions</span>
-                  <h2 id="recent-title">Recently Added Arrivals.</h2>
+                  <h2 id="recent-title">New Arrivals.</h2>
                   <p>
                     Freshly approved designs published by verified ateliers across
-                    the city.
+                    Nagpur.
                   </p>
                 </div>
-                <Link className="text-link" href="/search?sort=newest">
-                  Browse latest arrivals <ArrowRight size={14} />
+                <Link className="text-link" href="/collections/new-arrivals">
+                  Browse new arrivals <ArrowRight size={14} />
                 </Link>
               </div>
 
-              <div className="products-grid">
+              <div className="products-grid home-product-rail">
                 {recentProducts.map((product) => (
                   <ProductCard
                     key={product.id}
@@ -905,20 +1100,36 @@ export default function MarketplaceHomeView({
 
               <div className="step-card">
                 <span className="step-number">03</span>
-                <h3>Submit Direct Enquiry</h3>
+                <h3>Buy Direct or Request Quotation</h3>
                 <p>
-                  Send product enquiries or custom design briefs straight into
-                  the chosen jeweller&apos;s workspace and track responses.
+                  Checkout eligible fixed-price items directly online or send
+                  product and custom enquiries straight into the showroom desk.
                 </p>
               </div>
 
               <div className="step-card">
                 <span className="step-number">04</span>
-                <h3>Inspect In-Store</h3>
+                <h3>Shop &amp; Collect or Delivery</h3>
                 <p>
-                  Visit the physical showroom counter in Nagpur to confirm final
-                  quotation, hallmark inspection, and purchase directly.
+                  Choose verified in-store counter inspection &amp; collection or
+                  showroom delivery where enabled by the participating jeweller.
                 </p>
+              </div>
+            </div>
+
+            <div className="home-support-strip">
+              <div className="home-support-copy">
+                <HelpCircle size={18} color="var(--gold-dark)" />
+                <div>
+                  <strong>Need sizing help, care tips, or guidance on Showroom Collection vs Delivery?</strong>
+                  <span>Explore customer guides, verification standards, and FAQs.</span>
+                </div>
+              </div>
+              <div className="home-support-links">
+                <Link href="/help" className="facet-pill-btn">Help Centre</Link>
+                <Link href="/guides/ring-size" className="facet-pill-btn">Ring Size Guide</Link>
+                <Link href="/guides/jewellery-care" className="facet-pill-btn">Jewellery Care</Link>
+                <Link href="/faqs" className="facet-pill-btn">FAQs</Link>
               </div>
             </div>
           </div>

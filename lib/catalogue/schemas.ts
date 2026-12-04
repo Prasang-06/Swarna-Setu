@@ -169,6 +169,7 @@ export const productCreateSchema = z.object({
   deliveryLeadDays: z.number().int().min(0).max(90).optional().nullable(),
   maxDeliveryRadiusKm: z.number().int().min(1).max(5000).optional().nullable(),
   purchaseMode: productPurchaseModeEnum.optional().nullable(),
+  customisationAvailable: z.boolean().optional().nullable(),
   initialStockQuantity: z.number().int().min(0).max(100000).optional().nullable(),
   statusReason: z.string().trim().max(500).optional().nullable(),
   attributes: z.record(z.unknown()).default({}),

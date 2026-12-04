@@ -18,6 +18,7 @@ import { sanitizePublicMediaUrl } from "@/lib/media/url";
 import { extractPublicPriceSummary } from "@/lib/pricing/recalculation-service";
 import type { CheckoutBranchOption, CheckoutProductItemDTO } from "@/lib/orders/types";
 import { buildNoIndexMetadata } from "@/lib/seo/metadata";
+import { getPaymentGatewayPosture } from "@/lib/payments/config";
 import { CheckoutView } from "./checkout-view";
 
 export const dynamic = "force-dynamic";
@@ -55,10 +56,9 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     redirect("/search");
   }
 
-  const paymentGatewayConfigured = Boolean(
-    process.env.PAYMENT_PROVIDER_KEY?.trim() &&
-      process.env.PAYMENT_PROVIDER_SECRET?.trim()
-  );
+  const paymentPosture = getPaymentGatewayPosture();
+  const paymentGatewayConfigured = paymentPosture.configured;
+  const paymentCheckoutBlocked = paymentPosture.checkoutBlocked;
 
   const savedAddresses = await listCustomerAddresses(session.user.id);
 
@@ -276,6 +276,8 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
       initialSelectedOption={params.opt || null}
       cartMode={isCartMode}
       paymentGatewayConfigured={paymentGatewayConfigured}
+      paymentCheckoutBlocked={paymentCheckoutBlocked}
+      paymentBlockReason={paymentPosture.blockReason}
     />
   );
 }

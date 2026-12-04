@@ -193,6 +193,7 @@ export function SellerProductModal({
     useState<ProductAvailabilityStatus>("available");
   const [stockMode, setStockMode] = useState<ProductStockMode>("standard");
   const [purchaseMode, setPurchaseMode] = useState<"" | ProductPurchaseMode>("");
+  const [customisationAvailable, setCustomisationAvailable] = useState(false);
   const [fulfilmentOptions, setFulfilmentOptions] =
     useState<ProductFulfilmentOption>("collect_only");
   const [deliveryLeadDays, setDeliveryLeadDays] = useState("");
@@ -271,6 +272,11 @@ export function SellerProductModal({
         editingProduct.purchaseMode ?? editingProduct.metadata?.purchaseMode
       );
       setPurchaseMode(existingMode ?? "");
+      setCustomisationAvailable(
+        typeof editingProduct.customisationAvailable === "boolean"
+          ? editingProduct.customisationAvailable
+          : Boolean(editingProduct.metadata?.customisationAvailable)
+      );
       setFulfilmentOptions(normalizeFulfilmentOption(editingProduct.fulfilmentOptions));
       setDeliveryLeadDays(
         editingProduct.deliveryLeadDays !== null && editingProduct.deliveryLeadDays !== undefined
@@ -310,6 +316,7 @@ export function SellerProductModal({
       setAvailabilityStatus("available");
       setStockMode("standard");
       setPurchaseMode("");
+      setCustomisationAvailable(false);
       setFulfilmentOptions("collect_only");
       setDeliveryLeadDays("");
       setInitialStockQuantity("1");
@@ -593,6 +600,7 @@ export function SellerProductModal({
       fulfilmentOptions,
       deliveryLeadDays: parsedLeadDays,
       purchaseMode: purchaseMode === "" ? null : purchaseMode,
+      customisationAvailable,
       ...(parsedInitialStock !== undefined && Number.isFinite(parsedInitialStock)
         ? { initialStockQuantity: parsedInitialStock }
         : {}),
@@ -871,9 +879,21 @@ export function SellerProductModal({
                   <option value="">
                     Smart Default (Direct Buy for Ready Non-Gold · Quote for Gold/Custom)
                   </option>
-                  <option value="direct_buy">Direct Buy Only (Buy Now &amp; Add to Bag)</option>
-                  <option value="quote_only">Quotation Required Only (Enquiry Workflow)</option>
+                  <option value="direct_buy">DIRECT_PURCHASE (Buy Now &amp; Add to Cart)</option>
+                  <option value="quote_only">QUOTATION_REQUIRED (Enquiry Workflow)</option>
                   <option value="both">Both (Direct Buy &amp; Request Quotation)</option>
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="pf-customisation">Customisation Availability</label>
+                <select
+                  id="pf-customisation"
+                  value={customisationAvailable ? "yes" : "no"}
+                  onChange={(e) => setCustomisationAvailable(e.target.value === "yes")}
+                >
+                  <option value="no">Standard Ready Design (No Customisation)</option>
+                  <option value="yes">Customisable (Sizing / Engraving / Bespoke Notes)</option>
                 </select>
               </div>
 

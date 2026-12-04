@@ -190,7 +190,7 @@ export function SavedDrawer() {
                               className="button button--light button--sm"
                               onClick={() => addToCart(product.id, 1)}
                             >
-                              <ShoppingBag size={12} /> Add to Bag
+                              <ShoppingBag size={12} /> Add to Cart
                             </button>
                             <Link
                               href={`/checkout?productId=${product.id}&qty=1`}
@@ -206,7 +206,7 @@ export function SavedDrawer() {
                             className="button button--gold button--sm"
                             onClick={() => setSavedDrawerOpen(false)}
                           >
-                            View &amp; Enquire <ArrowRight size={12} />
+                            Request Quotation <ArrowRight size={12} />
                           </Link>
                         )}
                         <button

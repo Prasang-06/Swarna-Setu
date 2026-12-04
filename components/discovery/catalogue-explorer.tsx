@@ -19,6 +19,7 @@ import {
   buildAppliedFilterChips,
   buildDiscoverySearchParams,
 } from "@/lib/discovery/schemas";
+import { PRICE_BUDGET_TIERS } from "@/lib/discovery/navigation";
 import type {
   DiscoveryFilterState,
   DiscoverySearchResult,
@@ -28,12 +29,13 @@ import type {
 import type { AttributeDefinitionDTO, TaxonomyTreeDTO } from "@/lib/taxonomy/types";
 
 interface CatalogueExplorerProps {
-  mode: "search" | "category" | "shop";
+  mode: "search" | "category" | "shop" | "collection";
   initialState: DiscoveryFilterState;
   initialResult: DiscoverySearchResult;
   taxonomyTree?: TaxonomyTreeDTO;
   lockedCategorySlug?: string;
   lockedShopId?: string;
+  lockedCollectionPatch?: Partial<DiscoveryFilterState>;
   shopCategoryBreakdown?: Array<{
     id: string;
     name: string;
@@ -76,6 +78,7 @@ export function CatalogueExplorer({
   taxonomyTree,
   lockedCategorySlug,
   lockedShopId,
+  lockedCollectionPatch,
   shopCategoryBreakdown,
   initialError = null,
   emptyTitle,
@@ -325,6 +328,7 @@ export function CatalogueExplorer({
       sort: "newest",
       page: 1,
       limit: filterState.limit,
+      ...(mode === "collection" && lockedCollectionPatch ? lockedCollectionPatch : {}),
     };
     void executeStateUpdate(cleared);
   }
@@ -628,28 +632,29 @@ export function CatalogueExplorer({
               <span style={{ fontSize: 11, color: "var(--red)" }}>{priceValidationMsg}</span>
             )}
             <div className="facet-pills-wrap">
-              <button
-                type="button"
-                className="facet-pill-btn"
-                onClick={() => setPricePreset(null, 50000)}
-              >
-                Under ₹50k
-              </button>
-              <button
-                type="button"
-                className="facet-pill-btn"
-                onClick={() => setPricePreset(50000, 150000)}
-              >
-                ₹50k–₹1.5L
-              </button>
-              <button
-                type="button"
-                className="facet-pill-btn"
-                onClick={() => setPricePreset(150000, null)}
-              >
-                ₹1.5L+
-              </button>
+              {PRICE_BUDGET_TIERS.map((tier) => {
+                const isActive =
+                  (tier.minPrice ?? null) === (filterState.minPrice ?? null) &&
+                  (tier.maxPrice ?? null) === (filterState.maxPrice ?? null);
+                return (
+                  <button
+                    key={tier.slug}
+                    type="button"
+                    className={`facet-pill-btn ${isActive ? "is-active" : ""}`}
+                    onClick={() =>
+                      isActive
+                        ? setPricePreset(null, null)
+                        : setPricePreset(tier.minPrice ?? null, tier.maxPrice ?? null)
+                    }
+                  >
+                    {tier.shortLabel}
+                  </button>
+                );
+              })}
             </div>
+            <p style={{ margin: "6px 0 8px", fontSize: 11, color: "var(--muted)", lineHeight: 1.45 }}>
+              Filters listings with an active visible price. Quote-only pieces appear without budget limits.
+            </p>
             <button type="submit" className="button button--light button--sm">
               Apply Price Range
             </button>

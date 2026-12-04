@@ -18,6 +18,26 @@ const STATIC_PUBLIC_LEGAL_SLUGS = [
   "grievance",
 ] as const;
 
+const STATIC_PUBLIC_GUIDE_PATHS = [
+  "/help",
+  "/faqs",
+  "/guides/fulfilment",
+  "/guides/seller-verification",
+  "/guides/jewellery-care",
+  "/guides/ring-size",
+] as const;
+
+const CURATED_COLLECTION_HUB_SLUGS = [
+  "daily-wear",
+  "wedding",
+  "festive",
+  "modern-minimal",
+  "traditional",
+  "gifting",
+  "under-50k",
+  "new-arrivals",
+] as const;
+
 type SitemapDbClient = Pick<
   typeof db,
   "category" | "shop" | "product" | "platformSetting"
@@ -171,6 +191,36 @@ export async function buildSitemapEntries(
       changeFrequency: "monthly",
       priority: 0.4,
     });
+  }
+
+  for (const guidePath of STATIC_PUBLIC_GUIDE_PATHS) {
+    upsertEntry(buildCanonicalUrl(guidePath, siteUrl), {
+      changeFrequency: "monthly",
+      priority: 0.5,
+    });
+  }
+
+  if (shops.length > 0) {
+    upsertEntry(buildCanonicalUrl("/shops", siteUrl), {
+      lastModified: latestShopDate,
+      changeFrequency: "daily",
+      priority: 0.85,
+    });
+  }
+
+  if (products.length > 0) {
+    upsertEntry(buildCanonicalUrl("/collections", siteUrl), {
+      lastModified: latestProductDate,
+      changeFrequency: "daily",
+      priority: 0.8,
+    });
+    for (const colSlug of CURATED_COLLECTION_HUB_SLUGS) {
+      upsertEntry(buildCanonicalUrl(`/collections/${colSlug}`, siteUrl), {
+        lastModified: latestProductDate,
+        changeFrequency: "daily",
+        priority: 0.78,
+      });
+    }
   }
 
   // 3. Curated Public Collection Routes (include only when non-empty to prevent thin/empty hubs)

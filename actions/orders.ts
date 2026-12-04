@@ -55,6 +55,7 @@ import {
 import { validateOrderStateTransition } from "@/lib/orders/state-machine";
 import { calculateOrderShipping } from "@/lib/fulfilment/shipping-calculator";
 import { trackTrustedServerAnalyticsEvent } from "@/lib/analytics/events";
+import { getPaymentGatewayPosture } from "@/lib/payments/config";
 import type { Prisma } from "@prisma/client";
 
 // -----------------------------------------------------------------------------
@@ -454,6 +455,18 @@ async function validateAndResolveCheckoutPricing(
   return { priceSnapshot, unitPrice };
 }
 
+function assertCheckoutPaymentGatewayReady() {
+  const posture = getPaymentGatewayPosture();
+  if (posture.checkoutBlocked) {
+    throw new AppError(
+      posture.blockReason ||
+        "Online payment gateway credentials are required before accepting production orders.",
+      "PAYMENT_GATEWAY_NOT_CONFIGURED",
+      503
+    );
+  }
+}
+
 // =============================================================================
 // 1. CUSTOMER CHECKOUT ACTION (DIRECT CATALOGUE BUY)
 // =============================================================================
@@ -462,6 +475,7 @@ export async function checkoutProductAction(
 ): Promise<ActionResponse<OrderDTO>> {
   try {
     const session = await assertAuthenticatedUser();
+    assertCheckoutPaymentGatewayReady();
     const input = checkoutProductSchema.parse(rawInput);
 
     // Idempotency check: if an order with this idempotency key already exists for this customer, return it
@@ -788,6 +802,7 @@ export async function checkoutMultiVendorAction(
 ): Promise<ActionResponse<{ orderGroupId: string; orders: OrderDTO[] }>> {
   try {
     const session = await assertAuthenticatedUser();
+    assertCheckoutPaymentGatewayReady();
     const input = checkoutMultiVendorSchema.parse(rawInput);
     const orderGroupId = randomUUID();
 
@@ -1093,6 +1108,7 @@ export async function convertQuotationToOrderAction(
 ): Promise<ActionResponse<OrderDTO>> {
   try {
     const session = await assertAuthenticatedUser();
+    assertCheckoutPaymentGatewayReady();
     const input = convertQuotationToOrderSchema.parse(rawInput);
 
     if (input.idempotencyKey) {

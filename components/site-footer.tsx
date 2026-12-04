@@ -1,10 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { Award, Gem, MapPin, ShieldCheck, Store } from "lucide-react";
+import { Award, Gem, Mail, MapPin, Phone, ShieldCheck, Store } from "lucide-react";
 import { openCookiePreferences } from "@/lib/consent/cookie-consent";
+import {
+  FOOTER_NAVIGATION_COLUMNS,
+  resolveConfiguredPublicSupport,
+} from "@/lib/discovery/navigation";
 
 export function SiteFooter({ compact = false }: { compact?: boolean } = {}) {
+  const supportConfig = resolveConfiguredPublicSupport({
+    NEXT_PUBLIC_SUPPORT_EMAIL: process.env.NEXT_PUBLIC_SUPPORT_EMAIL,
+    NEXT_PUBLIC_SUPPORT_PHONE: process.env.NEXT_PUBLIC_SUPPORT_PHONE,
+    NEXT_PUBLIC_SOCIAL_INSTAGRAM_URL: process.env.NEXT_PUBLIC_SOCIAL_INSTAGRAM_URL,
+    NEXT_PUBLIC_SOCIAL_FACEBOOK_URL: process.env.NEXT_PUBLIC_SOCIAL_FACEBOOK_URL,
+    NEXT_PUBLIC_SOCIAL_YOUTUBE_URL: process.env.NEXT_PUBLIC_SOCIAL_YOUTUBE_URL,
+  });
+
   if (compact) {
     return (
       <footer className="site-footer site-footer--compact">
@@ -12,6 +24,8 @@ export function SiteFooter({ compact = false }: { compact?: boolean } = {}) {
           <div className="footer-bottom" style={{ borderTop: "none", paddingTop: 18, paddingBottom: 18 }}>
             <span>&copy; {new Date().getFullYear()} AURIVON Marketplace Technologies Pvt. Ltd.</span>
             <div className="footer-legal-links">
+              <Link href="/help">Help Centre</Link>
+              <span aria-hidden="true">·</span>
               <Link href="/legal/about">About</Link>
               <span aria-hidden="true">·</span>
               <Link href="/legal/terms">Terms</Link>
@@ -73,74 +87,91 @@ export function SiteFooter({ compact = false }: { compact?: boolean } = {}) {
               </span>
             </Link>
             <p className="footer-tagline">
-              Connecting customers with verified jewellery houses across Nagpur. Explore ready-to-buy collections, compare specifications, and request formal showroom quotations.
+              Connecting customers with verified independent jewellery houses across Nagpur. Browse by budget, compare specifications, buy eligible pieces directly, or request formal showroom quotations.
             </p>
             <div className="footer-pilot-badge">
               <MapPin size={13} aria-hidden="true" />
               <span>Nagpur Marketplace (Dharampeth, Mahal, Dighori &amp; Manewada)</span>
             </div>
+
+            <div className="footer-contact-social">
+              <div className="footer-meta-group">
+                <h2 className="footer-col-title" style={{ marginBottom: 8 }}>Contact</h2>
+                {supportConfig.supportEmail && (
+                  <a href={`mailto:${supportConfig.supportEmail}`} className="footer-meta-link">
+                    <Mail size={12} aria-hidden="true" /> {supportConfig.supportEmail}
+                  </a>
+                )}
+                {supportConfig.supportPhone && (
+                  <a href={`tel:${supportConfig.supportPhone}`} className="footer-meta-link">
+                    <Phone size={12} aria-hidden="true" /> {supportConfig.supportPhone}
+                  </a>
+                )}
+                <Link href="/legal/grievance" className="footer-meta-link">
+                  Grievance &amp; Support Desk
+                </Link>
+              </div>
+
+              {supportConfig.socialLinks.length > 0 && (
+                <div className="footer-meta-group">
+                  <h2 className="footer-col-title" style={{ marginBottom: 8 }}>Social</h2>
+                  <div className="footer-social-pills">
+                    {supportConfig.socialLinks.map((item) => (
+                      <a
+                        key={item.label}
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="footer-social-pill"
+                      >
+                        {item.label}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="footer-links-group">
-            <div className="footer-col">
-              <h2 className="footer-col-title">The Collection</h2>
-              <Link href="/category/gold">Gold Jewellery (22K)</Link>
-              <Link href="/category/diamonds">Certified Diamonds</Link>
-              <Link href="/category/bridal">Bridal Trousseau</Link>
-              <Link href="/category/bangles">Handcrafted Bangles</Link>
-              <Link href="/category/chains">Chains &amp; Mangalsutras</Link>
-              <Link href="/custom-request">Custom Design Studio</Link>
-            </div>
-
-            <div className="footer-col">
-              <h2 className="footer-col-title">Showrooms &amp; Sellers</h2>
-              <Link href="/search?sort=featured">Browse Verified Listings</Link>
-              <Link href="/category/all">Full Verified Catalogue</Link>
-              <Link href="/seller/login">Jeweller Portal Login</Link>
-              <Link href="/seller/register">Register Your Showroom</Link>
-            </div>
-
-            <div className="footer-col">
-              <h2 className="footer-col-title">Customer Care</h2>
-              <Link href="/login">Customer Sign In</Link>
-              <Link href="/register">Create Customer Account</Link>
-              <Link href="/customer/account">Customer Account</Link>
-              <Link href="/customer/orders">My Orders &amp; Delivery</Link>
-              <Link href="/customer/bookings">My Enquiries &amp; Requests</Link>
-              <Link href="/customer/wishlist">Saved Wishlist Pieces</Link>
-              <Link href="/compare">Compare Specifications</Link>
-            </div>
-
-            <div className="footer-col">
-              <h2 className="footer-col-title">Governance &amp; Policies</h2>
-              <Link href="/legal/about">About AURIVON</Link>
-              <Link href="/legal/terms">Terms &amp; Conditions</Link>
-              <Link href="/legal/policies">Marketplace Policies</Link>
-              <Link href="/legal/privacy">Privacy Policy &amp; Data Rights</Link>
-              <Link href="/legal/grievance">Grievance Redressal Desk</Link>
-              <button
-                type="button"
-                className="footer-link-btn"
-                onClick={() => openCookiePreferences()}
-              >
-                Cookie Preferences
-              </button>
-              <Link href="/admin/login" style={{ color: "#b8b0a3", fontSize: 11.5, marginTop: 4 }}>
-                Platform Governance Login
-              </Link>
-            </div>
+          <div className="footer-links-group footer-links-group--4">
+            {FOOTER_NAVIGATION_COLUMNS.map((col) => (
+              <div key={col.id} className="footer-col">
+                <h2 className="footer-col-title">{col.title}</h2>
+                {col.links.map((item) => (
+                  <Link key={item.href + item.label} href={item.href}>
+                    {item.label}
+                  </Link>
+                ))}
+                {col.id === "information" && (
+                  <button
+                    type="button"
+                    className="footer-link-btn"
+                    onClick={() => openCookiePreferences()}
+                  >
+                    Cookie Preferences
+                  </button>
+                )}
+                {col.id === "about" && (
+                  <Link href="/admin/login" style={{ color: "#b8b0a3", fontSize: 11.5, marginTop: 4 }}>
+                    Platform Governance Login
+                  </Link>
+                )}
+              </div>
+            ))}
           </div>
         </div>
 
         <div className="footer-disclaimer">
           <p>
-            <strong>AURIVON Marketplace Transparency Notice:</strong> Eligible artificial and non-gold pieces support Direct Buy checkout while fine gold and bespoke commissions follow itemized showroom quotations. Live online gateway capture and external courier dispatch require active production provider configuration; all legal documents remain subject to formal counsel review prior to commercial launch.
+            <strong>AURIVON Marketplace Transparency Notice:</strong> Eligible artificial and non-gold pieces support Direct Buy checkout while fine gold and bespoke commissions follow itemized showroom quotations. Physical assay, BIS HUID hallmarking, and invoices are provided directly by the fulfilling showroom. Live online gateway capture and external courier dispatch require active production provider configuration.
           </p>
         </div>
 
         <div className="footer-bottom">
           <span>&copy; {new Date().getFullYear()} AURIVON Marketplace Technologies Pvt. Ltd. All rights reserved.</span>
           <div className="footer-legal-links">
+            <Link href="/help">Help Centre</Link>
+            <span aria-hidden="true">·</span>
             <Link href="/legal/about">About</Link>
             <span aria-hidden="true">·</span>
             <Link href="/legal/terms">Terms &amp; Conditions</Link>

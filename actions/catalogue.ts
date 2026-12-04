@@ -39,7 +39,13 @@ import {
   isOwnedProductMediaObjectPath,
   validateProductImageAttachment,
 } from "@/lib/catalogue/media-security";
-import { validateCatalogueImport, type ImportPreviewResult } from "@/lib/catalogue/csv-import";
+import {
+  attachImageMatchPreviewToImportResult,
+  validateCatalogueImport,
+  type ImportPreviewResult,
+  type StagedProductRecord,
+} from "@/lib/catalogue/csv-import";
+import { validateCatalogueSpreadsheet } from "@/lib/catalogue/spreadsheet-import";
 import { getCatalogueInventoryPolicy } from "@/lib/inventory/policy";
 import { computeInventorySummary, serializeInventoryItem } from "@/lib/inventory/service";
 import type {
@@ -67,9 +73,14 @@ import {
 } from "@prisma/client";
 import {
   extractPublicPriceSummary,
+  recalculateProductPriceSnapshot,
   serializeSellerPricingProfile,
 } from "@/lib/pricing/recalculation-service";
-import type { PublicPriceSummaryDTO, SellerPricingProfileDTO } from "@/lib/pricing/types";
+import {
+  canonicalizePurityCode,
+  type PublicPriceSummaryDTO,
+  type SellerPricingProfileDTO,
+} from "@/lib/pricing/types";
 import { executePublicCatalogueQuery } from "@/lib/discovery/server";
 import { normalizeSearchQuery, normalizeSortOption } from "@/lib/discovery/schemas";
 import {
@@ -250,6 +261,7 @@ export interface SerializedProduct {
   deliveryLeadDays?: number | null;
   maxDeliveryRadiusKm?: number | null;
   purchaseMode?: ProductPurchaseMode | null;
+  customisationAvailable?: boolean | null;
   inStock?: boolean;
   hasInventoryRecord?: boolean;
   publishedAt?: string | null;
@@ -473,6 +485,10 @@ function serializeProduct(
 
   const rawMeta = (product.metadata as Record<string, unknown> | null) ?? {};
   const explicitPurchaseMode = normalizePurchaseMode(rawMeta.purchaseMode);
+  const customisationAvailable =
+    typeof rawMeta.customisationAvailable === "boolean"
+      ? rawMeta.customisationAvailable
+      : null;
   const hasInventoryRows = Array.isArray(product.inventoryItems);
   const hasInventoryRecord = hasInventoryRows ? product.inventoryItems!.length > 0 : undefined;
   const inStock = hasInventoryRows
@@ -508,6 +524,7 @@ function serializeProduct(
     deliveryLeadDays: product.deliveryLeadDays ?? null,
     ...(options.publicOnly ? {} : { maxDeliveryRadiusKm: product.maxDeliveryRadiusKm ?? null }),
     purchaseMode: explicitPurchaseMode,
+    customisationAvailable,
     ...(inStock !== undefined ? { inStock } : {}),
     ...(hasInventoryRecord !== undefined ? { hasInventoryRecord } : {}),
     ...(options.publicOnly
@@ -695,6 +712,7 @@ export async function createProductAction(
       deliveryLeadDays,
       maxDeliveryRadiusKm,
       purchaseMode,
+      customisationAvailable,
       initialStockQuantity,
       statusReason,
       attributes,
@@ -845,6 +863,13 @@ export async function createProductAction(
         delete mergedMetadata.purchaseMode;
       } else {
         mergedMetadata.purchaseMode = purchaseMode;
+      }
+    }
+    if (customisationAvailable !== undefined) {
+      if (customisationAvailable === null) {
+        delete mergedMetadata.customisationAvailable;
+      } else {
+        mergedMetadata.customisationAvailable = customisationAvailable;
       }
     }
 
@@ -1240,7 +1265,11 @@ export async function updateProductAction(
       }
 
       if (data.pricing !== undefined) updateData.pricing = data.pricing as Prisma.InputJsonValue;
-      if (data.metadata !== undefined || data.purchaseMode !== undefined) {
+      if (
+        data.metadata !== undefined ||
+        data.purchaseMode !== undefined ||
+        data.customisationAvailable !== undefined
+      ) {
         const baseMeta =
           data.metadata !== undefined
             ? { ...data.metadata }
@@ -1250,6 +1279,13 @@ export async function updateProductAction(
             delete baseMeta.purchaseMode;
           } else {
             baseMeta.purchaseMode = data.purchaseMode;
+          }
+        }
+        if (data.customisationAvailable !== undefined) {
+          if (data.customisationAvailable === null) {
+            delete baseMeta.customisationAvailable;
+          } else {
+            baseMeta.customisationAvailable = data.customisationAvailable;
           }
         }
         updateData.metadata = baseMeta as Prisma.InputJsonValue;
@@ -3109,16 +3145,52 @@ async function enrichImportPreviewWithShopSkuChecks(
   }
 
   const nextErrors = [...preview.rowErrors];
+  const nextFailedRows = [...preview.failedRows];
+  let addedDuplicates = 0;
+
   const nextStaged = preview.stagedRecords.filter((rec) => {
     const norm = normalizeSku(rec.sku);
     if (!norm) return true;
     const conflictTitle = existingMap.get(norm);
     if (conflictTitle) {
-      nextErrors.push({
+      const err: ImportPreviewResult["rowErrors"][number] = {
         rowIndex: rec.rowIndex,
         field: "sku",
         error: `SKU '${norm}' already exists in showroom ('${conflictTitle}').`,
         rawValue: rec.sku,
+        sku: norm,
+        title: rec.title,
+      };
+      nextErrors.push(err);
+      addedDuplicates += 1;
+      nextFailedRows.push({
+        rowIndex: rec.rowIndex,
+        rawRecord: {
+          title: rec.title,
+          sku: norm,
+          categoryName: rec.categoryLabel || "",
+          subcategory: rec.subcategoryLabel || "",
+          metalType: typeof rec.attributes?.metalType === "string" ? rec.attributes.metalType : "",
+          purity: typeof rec.attributes?.purity === "string" ? rec.attributes.purity : "",
+          grossWeight: rec.grossWeight != null ? String(rec.grossWeight) : "",
+          netWeight: rec.netWeight != null ? String(rec.netWeight) : "",
+          price: rec.price != null ? String(rec.price) : "",
+          pricingMode: rec.pricingMode || "",
+          stockQuantity: rec.initialStockQuantity != null ? String(rec.initialStockQuantity) : "",
+          availabilityStatus: rec.availabilityStatus,
+          purchaseMode: rec.purchaseMode || "",
+          fulfilmentOptions: rec.fulfilmentOptions || "collect_only",
+          customisationAvailable:
+            typeof rec.customisationAvailable === "boolean"
+              ? rec.customisationAvailable
+                ? "Yes"
+                : "No"
+              : "",
+          imageFilenames: (rec.imageFilenames ?? []).join(", "),
+          status: rec.status,
+          description: rec.description || "",
+        },
+        errors: [err],
       });
       return false;
     }
@@ -3126,23 +3198,28 @@ async function enrichImportPreviewWithShopSkuChecks(
   });
 
   nextErrors.sort((a, b) => a.rowIndex - b.rowIndex);
+  nextFailedRows.sort((a, b) => a.rowIndex - b.rowIndex);
 
   return {
+    ...preview,
     totalRows: preview.totalRows,
     validCount: nextStaged.length,
     errorCount: nextErrors.length,
+    duplicateSkuCount: preview.duplicateSkuCount + addedDuplicates,
     isAllValid: nextErrors.length === 0,
     stagedRecords: nextStaged,
     rowErrors: nextErrors,
+    failedRows: nextFailedRows,
   };
 }
 
 /**
- * Validates a CSV string of catalogue rows for bulk import preview.
+ * Validates a CSV string (or options) of catalogue rows for bulk import preview.
  */
 export async function validateBulkCatalogueImportAction(
   shopId: string,
-  csvContent: string
+  csvContent: string,
+  options: { availableImageFilenames?: string[]; forceDraft?: boolean } = {}
 ): Promise<ActionResponse<ImportPreviewResult>> {
   try {
     await assertOperationPermission(shopId, "catalogue.import");
@@ -3151,8 +3228,14 @@ export async function validateBulkCatalogueImportAction(
       throw new ValidationError("CSV content is required for preview validation.");
     }
 
-    const basePreview = validateCatalogueImport(csvContent);
-    const preview = await enrichImportPreviewWithShopSkuChecks(shopId, basePreview);
+    const basePreview = validateCatalogueImport(csvContent, {
+      forceDraft: options.forceDraft,
+    });
+    const skuChecked = await enrichImportPreviewWithShopSkuChecks(shopId, basePreview);
+    const preview =
+      options.availableImageFilenames && options.availableImageFilenames.length > 0
+        ? attachImageMatchPreviewToImportResult(skuChecked, options.availableImageFilenames)
+        : skuChecked;
 
     logger.info("Bulk catalogue import preview generated", {
       shopId,
@@ -3172,18 +3255,491 @@ export async function validateBulkCatalogueImportAction(
 }
 
 /**
- * Validates and commits valid CSV catalogue rows into PostgreSQL within an atomic transaction,
- * enforcing active taxonomy resolution, normalized SKU uniqueness, stockMode/tracking,
- * publication policy gates, and typed attributes without directly mutating stock counts or pricing.
+ * Validates an uploaded `.csv` or base64 `.xlsx` spreadsheet plus optional uploaded image filenames.
+ */
+export async function validateBulkSpreadsheetImportAction(
+  shopId: string,
+  input: {
+    csvContent?: string;
+    xlsxBase64?: string;
+    availableImageFilenames?: string[];
+    forceDraft?: boolean;
+  }
+): Promise<ActionResponse<ImportPreviewResult>> {
+  try {
+    await assertOperationPermission(shopId, "catalogue.import");
+
+    const xlsxBytes = input.xlsxBase64
+      ? new Uint8Array(Buffer.from(input.xlsxBase64, "base64"))
+      : undefined;
+
+    if (!xlsxBytes && (!input.csvContent || typeof input.csvContent !== "string")) {
+      throw new ValidationError("Upload a valid CSV or XLSX spreadsheet to preview.");
+    }
+
+    const basePreview = validateCatalogueSpreadsheet(
+      { csvText: input.csvContent, xlsxBytes },
+      { forceDraft: input.forceDraft }
+    );
+    const skuChecked = await enrichImportPreviewWithShopSkuChecks(shopId, basePreview);
+    const preview =
+      input.availableImageFilenames && input.availableImageFilenames.length > 0
+        ? attachImageMatchPreviewToImportResult(skuChecked, input.availableImageFilenames)
+        : skuChecked;
+
+    return successResponse(preview);
+  } catch (error) {
+    if (error instanceof AppError) {
+      return errorResponse(error.code, error.message, error.issues);
+    }
+    logger.error("Spreadsheet preview validation error", error, { shopId });
+    return errorResponse(
+      "PREVIEW_VALIDATION_FAILED",
+      error instanceof Error ? error.message : "Failed to parse spreadsheet."
+    );
+  }
+}
+
+function mapImportMetalType(
+  rawClassification?: string | null
+): "gold" | "silver" | "platinum" | "diamond" | "gemstone" | "fashion" | "other" {
+  switch (rawClassification) {
+    case "gold":
+    case "silver":
+    case "platinum":
+    case "diamond":
+    case "gemstone":
+    case "fashion":
+      return rawClassification;
+    default:
+      return "other";
+  }
+}
+
+async function persistBulkStagedProductBatch(params: {
+  shopId: string;
+  actorId: string;
+  actorRole: string;
+  records: StagedProductRecord[];
+  forceDraft?: boolean;
+  auditReason: string;
+  policy: Awaited<ReturnType<typeof getCatalogueInventoryPolicy>>;
+  taxonomyCtx: TaxonomyCatalogContext;
+  shopRecord: { verificationStatus: string; sellingStatus: string };
+  catBySlug: Map<string, string>;
+  catByName: Map<string, string>;
+  primaryBranchId: string | null;
+}): Promise<{
+  createdProductIds: string[];
+  createdProducts: Array<{ id: string; sku: string | null; title: string }>;
+}> {
+  const {
+    shopId,
+    actorId,
+    actorRole,
+    records,
+    forceDraft,
+    auditReason,
+    policy,
+    taxonomyCtx,
+    shopRecord,
+    catBySlug,
+    catByName,
+    primaryBranchId,
+  } = params;
+
+  return db.$transaction(async (tx) => {
+    const createdProductIds: string[] = [];
+    const createdProducts: Array<{ id: string; sku: string | null; title: string }> = [];
+
+    for (const rec of records) {
+      const targetStatus: ProductStatus = forceDraft ? "draft" : rec.status;
+      if (targetStatus === "rejected") {
+        throw new ValidationError(`Row '${rec.title}' cannot import directly in 'rejected' state.`);
+      }
+
+      const rawAttrs = (rec.attributes || {}) as Record<string, unknown>;
+      const productTypeLabel = (
+        rec.productTypeLabel ||
+        (typeof rawAttrs.productTypeLabel === "string" ? rawAttrs.productTypeLabel : "")
+      )
+        .trim()
+        .toLowerCase();
+      const subcategoryLabel = (
+        rec.subcategoryLabel ||
+        (typeof rawAttrs.subcategoryLabel === "string" ? rawAttrs.subcategoryLabel : "")
+      )
+        .trim()
+        .toLowerCase();
+      const categoryLabel = (
+        rec.categoryLabel ||
+        (typeof rawAttrs.categoryLabel === "string" ? rawAttrs.categoryLabel : "")
+      )
+        .trim()
+        .toLowerCase();
+
+      let resolvedCategoryId: string | null = null;
+      if (rec.categoryId) {
+        const explicitNode = taxonomyCtx.nodeMap.get(rec.categoryId);
+        const explicitPath = explicitNode
+          ? resolveProductTaxonomy(explicitNode.id, taxonomyCtx.nodeMap)
+          : null;
+        if (!explicitNode || !explicitNode.isActive || explicitPath?.hasInactiveNode) {
+          throw new ValidationError(
+            `Product '${rec.title}' references an inactive or non-existent category.`
+          );
+        }
+        resolvedCategoryId = explicitNode.id;
+      } else {
+        for (const labelCandidate of [productTypeLabel, subcategoryLabel, categoryLabel]) {
+          if (!labelCandidate) continue;
+          const matched = catBySlug.get(labelCandidate) ?? catByName.get(labelCandidate) ?? null;
+          if (matched) {
+            resolvedCategoryId = matched;
+            break;
+          }
+        }
+      }
+
+      if (targetStatus === "active") {
+        if (policy.requireModerationBeforePublish) {
+          throw new ValidationError(
+            `Row '${rec.title}': Platform policy requires moderation review before publishing. Import as 'draft' or 'pending_review'.`
+          );
+        }
+        const pubCheck = validateProductForPublication(
+          {
+            title: rec.title,
+            categoryId: resolvedCategoryId,
+            grossWeight: rec.grossWeight ?? null,
+            netWeight: rec.netWeight ?? null,
+            imageCount: 0,
+            shop: shopRecord,
+            categoryIsActive: true,
+            categoryHasInactiveAncestor: false,
+          },
+          policy
+        );
+        if (!pubCheck.valid) {
+          throw new ValidationError(
+            `Row '${rec.title}': ${pubCheck.issues[0]?.message || "Publication policy check failed."}`,
+            pubCheck.issues
+          );
+        }
+      }
+
+      const cleanAttributes: Record<string, unknown> = { ...rawAttrs };
+      delete cleanAttributes.categoryLabel;
+      delete cleanAttributes.subcategoryLabel;
+      delete cleanAttributes.productTypeLabel;
+
+      const effectiveAttributes = resolveEffectiveAttributesForNode(
+        resolvedCategoryId,
+        taxonomyCtx.nodeMap,
+        taxonomyCtx.bindings,
+        taxonomyCtx.defMap,
+        { includeInactiveDefinitions: true }
+      );
+
+      const attrValidation = validateProductAttributes({
+        categoryId: resolvedCategoryId,
+        effectiveAttributes,
+        allDefinitions: taxonomyCtx.definitions,
+        existingValues: [],
+        legacyAttributesBag: cleanAttributes,
+        enforceRequired: Boolean(resolvedCategoryId),
+        tolerantOfUnchangedInactive: false,
+      });
+
+      if (!attrValidation.valid) {
+        throw new ValidationError(
+          `Row '${rec.title}': ${attrValidation.issues[0]?.message || "Attribute validation failed."}`,
+          attrValidation.issues
+        );
+      }
+
+      const normalizedSku = normalizeSku(rec.sku);
+      await assertUniqueNormalizedSku(tx, shopId, normalizedSku);
+
+      const modeTracking = resolveStockModeAndTracking({
+        stockMode: rec.stockMode,
+        trackInventory: rec.trackInventory,
+        availabilityStatus: rec.availabilityStatus,
+      });
+
+      const effectiveAvailFinal =
+        modeTracking.trackInventory && rec.initialStockQuantity === 0
+          ? "out_of_stock"
+          : rec.availabilityStatus;
+
+      const ts = buildLifecycleTimestampUpdate({
+        nextStatus: targetStatus,
+        previousStatus: "draft",
+        actorId,
+      });
+
+      const mergedMetadata: Record<string, unknown> = { ...(rec.metadata || {}) };
+      if (rec.purchaseMode) mergedMetadata.purchaseMode = rec.purchaseMode;
+      if (typeof rec.customisationAvailable === "boolean") {
+        mergedMetadata.customisationAvailable = rec.customisationAvailable;
+      }
+      if (rec.imageFilenames && rec.imageFilenames.length > 0) {
+        mergedMetadata.declaredImageFilenames = rec.imageFilenames;
+      }
+
+      const created = await tx.product.create({
+        data: {
+          shopId,
+          categoryId: resolvedCategoryId,
+          title: rec.title,
+          slug: generateSafeSlug(rec.title),
+          description: rec.description ?? null,
+          sku: normalizedSku,
+          grossWeight: rec.grossWeight != null ? new Prisma.Decimal(rec.grossWeight) : null,
+          netWeight: rec.netWeight != null ? new Prisma.Decimal(rec.netWeight) : null,
+          status: targetStatus,
+          availabilityStatus: effectiveAvailFinal,
+          stockMode: modeTracking.stockMode,
+          trackInventory: modeTracking.trackInventory,
+          fulfilmentOptions: normalizeFulfilmentOption(rec.fulfilmentOptions),
+          publishedAt: ts.publishedAt,
+          inactiveAt: ts.inactiveAt,
+          archivedAt: ts.archivedAt,
+          submittedForReviewAt: ts.submittedForReviewAt,
+          rejectedAt: ts.rejectedAt,
+          updatedBy: actorId,
+          attributes: attrValidation.derivedLegacyJson as Prisma.InputJsonValue,
+          pricing: (rec.pricing || {}) as Prisma.InputJsonValue,
+          metadata: mergedMetadata as Prisma.InputJsonValue,
+        },
+        select: { id: true, sku: true, title: true },
+      });
+
+      await persistValidatedAttributeValues(tx, created.id, attrValidation);
+
+      // Persist Pricing Profile & Snapshot when pricing data was supplied in spreadsheet
+      if (rec.pricingMode || (rec.price != null && rec.price > 0)) {
+        const effectivePricingMode =
+          rec.pricingMode ?? (rec.price != null && rec.price > 0 ? "manual_fixed" : "quote_only");
+        const metalType = mapImportMetalType(rec.metalClassification);
+        const purityRaw =
+          typeof cleanAttributes.purity === "string" ? cleanAttributes.purity : null;
+        const canonicalPurity = canonicalizePurityCode(purityRaw);
+        const weightVal = rec.netWeight ?? rec.grossWeight ?? null;
+
+        const profile = await tx.productPricingProfile.create({
+          data: {
+            productId: created.id,
+            shopId,
+            pricingMode: effectivePricingMode,
+            metalType,
+            purityCode: canonicalPurity,
+            netMetalWeight: weightVal != null ? new Prisma.Decimal(weightVal) : null,
+            makingChargeType: "fixed",
+            makingChargeValue: new Prisma.Decimal(0),
+            wastageType: "none",
+            wastageValue: new Prisma.Decimal(0),
+            stoneValue: new Prisma.Decimal(0),
+            otherCharges: new Prisma.Decimal(0),
+            manualSellingPrice:
+              effectivePricingMode === "manual_fixed" && rec.price != null
+                ? new Prisma.Decimal(rec.price)
+                : null,
+            manualOverrideReason:
+              effectivePricingMode === "manual_fixed" ? "Bulk spreadsheet catalogue import" : null,
+            manualSetBy: effectivePricingMode === "manual_fixed" ? actorId : null,
+            manualSetAt: effectivePricingMode === "manual_fixed" ? new Date() : null,
+            preferredRateType: "PLATFORM_DEFAULT",
+            localPremiumPerGram: new Prisma.Decimal(0),
+            currency: "INR",
+          },
+        });
+
+        await recalculateProductPriceSnapshot(tx, profile);
+      }
+
+      // Create opening stock record & audited ledger movement if quantity was specified
+      if (
+        modeTracking.trackInventory &&
+        rec.initialStockQuantity !== undefined &&
+        rec.initialStockQuantity !== null
+      ) {
+        const inv = await tx.productInventory.create({
+          data: {
+            shopId,
+            productId: created.id,
+            branchId: primaryBranchId,
+            quantityOnHand: rec.initialStockQuantity,
+            quantityReserved: 0,
+            lowStockThreshold: policy.lowStockThresholdDefault,
+          },
+        });
+
+        if (rec.initialStockQuantity > 0) {
+          await tx.inventoryMovement.create({
+            data: {
+              shopId,
+              productId: created.id,
+              inventoryItemId: inv.id,
+              branchId: primaryBranchId,
+              movementType: "initial_seed",
+              quantityDelta: rec.initialStockQuantity,
+              reservedDelta: 0,
+              beforeOnHand: 0,
+              afterOnHand: rec.initialStockQuantity,
+              beforeReserved: 0,
+              afterReserved: 0,
+              reason: "Opening stock entered during bulk spreadsheet import",
+              referenceCode: normalizedSku || undefined,
+              actorId,
+            },
+          });
+        }
+      }
+
+      createdProductIds.push(created.id);
+      createdProducts.push({
+        id: created.id,
+        sku: created.sku,
+        title: created.title,
+      });
+    }
+
+    await tx.auditLog.create({
+      data: {
+        actorId,
+        actorRole,
+        action: "catalogue.bulk_import",
+        entityType: "shop",
+        entityId: shopId,
+        shopId,
+        reason: auditReason,
+        afterState: { importedCount: createdProductIds.length },
+      },
+    });
+
+    return { createdProductIds, createdProducts };
+  });
+}
+
+async function loadBulkImportContext(shopId: string) {
+  const [policy, taxonomyCtx, shopRecord, primaryBranch] = await Promise.all([
+    getCatalogueInventoryPolicy(db),
+    loadTaxonomyCatalog(db, {
+      includeInactiveCategories: true,
+      includeInactiveAttributes: true,
+    }),
+    db.shop.findUnique({
+      where: { id: shopId },
+      select: { verificationStatus: true, sellingStatus: true },
+    }),
+    db.shopBranch.findFirst({
+      where: { shopId, status: "active" },
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      select: { id: true },
+    }),
+  ]);
+
+  if (!shopRecord) {
+    throw new NotFoundError("Showroom");
+  }
+
+  const catBySlug = new Map<string, string>();
+  const catByName = new Map<string, string>();
+  for (const node of taxonomyCtx.nodes) {
+    const pathInfo = resolveProductTaxonomy(node.id, taxonomyCtx.nodeMap);
+    if (!node.isActive || pathInfo.hasInactiveNode) continue;
+    catBySlug.set(node.slug.toLowerCase(), node.id);
+    if (!catByName.has(node.name.toLowerCase())) {
+      catByName.set(node.name.toLowerCase(), node.id);
+    }
+  }
+
+  return {
+    policy,
+    taxonomyCtx,
+    shopRecord,
+    catBySlug,
+    catByName,
+    primaryBranchId: primaryBranch?.id ?? null,
+  };
+}
+
+/**
+ * Commits a batch of validated staged records (max 50 per batch) cleanly so large
+ * catalogues (hundreds/thousands of SKUs) process reliably with live progress feedback.
+ */
+export async function executeBulkCatalogueImportBatchAction(
+  shopId: string,
+  input: {
+    records: StagedProductRecord[];
+    forceDraft?: boolean;
+    batchNumber?: number;
+    totalBatches?: number;
+  }
+): Promise<
+  ActionResponse<{
+    importedCount: number;
+    createdProductIds: string[];
+    createdProducts: Array<{ id: string; sku: string | null; title: string }>;
+  }>
+> {
+  try {
+    const session = await assertOperationPermission(shopId, "catalogue.import");
+    const actorRole = resolveActorRole(session, shopId);
+    await assertCanBulkImport(shopId);
+
+    if (!Array.isArray(input.records) || input.records.length === 0) {
+      throw new ValidationError("Batch must include at least one validated product row.");
+    }
+    if (input.records.length > 50) {
+      throw new ValidationError("Each import batch is capped at 50 rows for transactional safety.");
+    }
+
+    const ctx = await loadBulkImportContext(shopId);
+    const batchLabel =
+      input.batchNumber && input.totalBatches
+        ? ` (batch ${input.batchNumber}/${input.totalBatches})`
+        : "";
+
+    const result = await persistBulkStagedProductBatch({
+      shopId,
+      actorId: session.user.id,
+      actorRole,
+      records: input.records,
+      forceDraft: input.forceDraft,
+      auditReason: `Bulk spreadsheet import committed ${input.records.length} products${batchLabel}`,
+      ...ctx,
+    });
+
+    return successResponse({
+      importedCount: result.createdProductIds.length,
+      createdProductIds: result.createdProductIds,
+      createdProducts: result.createdProducts,
+    });
+  } catch (error) {
+    if (error instanceof AppError) {
+      return errorResponse(error.code, error.message, error.issues);
+    }
+    const mapped = mapDatabaseError(error);
+    logger.error("Bulk catalogue batch import execution error", mapped, { shopId });
+    return errorResponse(mapped.code, mapped.message, mapped.issues);
+  }
+}
+
+/**
+ * Validates and commits valid CSV/XLSX catalogue rows into PostgreSQL in safe 25-row
+ * atomic batches, creating pricing snapshots, inventory opening balances, and taxonomy attributes.
  */
 export async function executeBulkCatalogueImportAction(
   shopId: string,
-  csvContent: string
+  csvContentOrInput: string | { csvContent?: string; xlsxBase64?: string; forceDraft?: boolean }
 ): Promise<
   ActionResponse<{
     importedCount: number;
     errorCount: number;
     createdProductIds: string[];
+    createdProducts: Array<{ id: string; sku: string | null; title: string }>;
     preview: ImportPreviewResult;
   }>
 > {
@@ -3192,17 +3748,28 @@ export async function executeBulkCatalogueImportAction(
     const actorRole = resolveActorRole(session, shopId);
     await assertCanBulkImport(shopId);
 
-    if (!csvContent || typeof csvContent !== "string") {
-      throw new ValidationError("CSV content is required for bulk import.");
+    const isStringInput = typeof csvContentOrInput === "string";
+    const csvContent = isStringInput ? csvContentOrInput : csvContentOrInput.csvContent;
+    const xlsxBytes =
+      !isStringInput && csvContentOrInput.xlsxBase64
+        ? new Uint8Array(Buffer.from(csvContentOrInput.xlsxBase64, "base64"))
+        : undefined;
+    const forceDraft = !isStringInput ? Boolean(csvContentOrInput.forceDraft) : false;
+
+    if (!xlsxBytes && (!csvContent || typeof csvContent !== "string")) {
+      throw new ValidationError("CSV or XLSX content is required for bulk import.");
     }
 
-    const basePreview = validateCatalogueImport(csvContent);
+    const basePreview = validateCatalogueSpreadsheet(
+      { csvText: csvContent, xlsxBytes },
+      { forceDraft }
+    );
     const preview = await enrichImportPreviewWithShopSkuChecks(shopId, basePreview);
     if (preview.stagedRecords.length === 0) {
       throw new ValidationError(
         preview.errorCount > 0
           ? preview.rowErrors[0]?.error || "No valid rows found to import. Please fix the validation errors."
-          : "CSV contains no data rows to import.",
+          : "Spreadsheet contains no data rows to import.",
         preview.rowErrors.slice(0, 10).map((e) => ({
           field: e.field,
           code: "CSV_ROW_ERROR",
@@ -3211,189 +3778,37 @@ export async function executeBulkCatalogueImportAction(
       );
     }
 
-    const [policy, taxonomyCtx, shopRecord] = await Promise.all([
-      getCatalogueInventoryPolicy(db),
-      loadTaxonomyCatalog(db, {
-        includeInactiveCategories: true,
-        includeInactiveAttributes: true,
-      }),
-      db.shop.findUnique({
-        where: { id: shopId },
-        select: { verificationStatus: true, sellingStatus: true },
-      }),
-    ]);
+    const ctx = await loadBulkImportContext(shopId);
+    const CHUNK_SIZE = 25;
+    const createdProductIds: string[] = [];
+    const createdProducts: Array<{ id: string; sku: string | null; title: string }> = [];
 
-    if (!shopRecord) {
-      throw new NotFoundError("Showroom");
-    }
-
-    const catBySlug = new Map<string, string>();
-    const catByName = new Map<string, string>();
-    for (const node of taxonomyCtx.nodes) {
-      const pathInfo = resolveProductTaxonomy(node.id, taxonomyCtx.nodeMap);
-      if (!node.isActive || pathInfo.hasInactiveNode) continue;
-      catBySlug.set(node.slug.toLowerCase(), node.id);
-      if (!catByName.has(node.name.toLowerCase())) {
-        catByName.set(node.name.toLowerCase(), node.id);
-      }
-    }
-
-    const createdIds = await db.$transaction(async (tx) => {
-      const ids: string[] = [];
-
-      for (const rec of preview.stagedRecords) {
-        if (rec.status === "rejected") {
-          throw new ValidationError(`CSV row '${rec.title}' cannot import directly in 'rejected' state.`);
-        }
-
-        const attrLabel =
-          typeof rec.attributes?.categoryLabel === "string"
-            ? rec.attributes.categoryLabel.trim().toLowerCase()
-            : "";
-
-        let resolvedCategoryId: string | null = null;
-        if (rec.categoryId) {
-          const explicitNode = taxonomyCtx.nodeMap.get(rec.categoryId);
-          const explicitPath = explicitNode
-            ? resolveProductTaxonomy(explicitNode.id, taxonomyCtx.nodeMap)
-            : null;
-          if (!explicitNode || !explicitNode.isActive || explicitPath?.hasInactiveNode) {
-            throw new ValidationError(
-              `Product '${rec.title}' references an inactive or non-existent category.`
-            );
-          }
-          resolvedCategoryId = explicitNode.id;
-        } else if (attrLabel) {
-          resolvedCategoryId = catBySlug.get(attrLabel) ?? catByName.get(attrLabel) ?? null;
-        }
-
-        if (rec.status === "active") {
-          if (policy.requireModerationBeforePublish) {
-            throw new ValidationError(
-              `CSV row '${rec.title}': Platform policy requires moderation review before publishing. Import as 'draft' or 'pending_review'.`
-            );
-          }
-          const pubCheck = validateProductForPublication(
-            {
-              title: rec.title,
-              categoryId: resolvedCategoryId,
-              grossWeight: rec.grossWeight ?? null,
-              netWeight: rec.netWeight ?? null,
-              imageCount: 0,
-              shop: shopRecord,
-              categoryIsActive: true,
-              categoryHasInactiveAncestor: false,
-            },
-            policy
-          );
-          if (!pubCheck.valid) {
-            throw new ValidationError(
-              `CSV row '${rec.title}': ${pubCheck.issues[0]?.message || "Publication policy check failed."}`,
-              pubCheck.issues
-            );
-          }
-        }
-
-        const cleanAttributes: Record<string, unknown> = { ...(rec.attributes || {}) };
-        delete cleanAttributes.categoryLabel;
-
-        const effectiveAttributes = resolveEffectiveAttributesForNode(
-          resolvedCategoryId,
-          taxonomyCtx.nodeMap,
-          taxonomyCtx.bindings,
-          taxonomyCtx.defMap,
-          { includeInactiveDefinitions: true }
-        );
-
-        const attrValidation = validateProductAttributes({
-          categoryId: resolvedCategoryId,
-          effectiveAttributes,
-          allDefinitions: taxonomyCtx.definitions,
-          existingValues: [],
-          legacyAttributesBag: cleanAttributes,
-          enforceRequired: Boolean(resolvedCategoryId),
-          tolerantOfUnchangedInactive: false,
-        });
-
-        if (!attrValidation.valid) {
-          throw new ValidationError(
-            `CSV row '${rec.title}': ${attrValidation.issues[0]?.message || "Attribute validation failed."}`,
-            attrValidation.issues
-          );
-        }
-
-        const normalizedSku = normalizeSku(rec.sku);
-        await assertUniqueNormalizedSku(tx, shopId, normalizedSku);
-
-        const modeTracking = resolveStockModeAndTracking({
-          stockMode: rec.stockMode,
-          trackInventory: rec.trackInventory,
-          availabilityStatus: rec.availabilityStatus,
-        });
-
-        const ts = buildLifecycleTimestampUpdate({
-          nextStatus: rec.status,
-          previousStatus: "draft",
-          actorId: session.user.id,
-        });
-
-        const created = await tx.product.create({
-          data: {
-            shopId,
-            categoryId: resolvedCategoryId,
-            title: rec.title,
-            slug: generateSafeSlug(rec.title),
-            description: rec.description ?? null,
-            sku: normalizedSku,
-            grossWeight: rec.grossWeight != null ? new Prisma.Decimal(rec.grossWeight) : null,
-            netWeight: rec.netWeight != null ? new Prisma.Decimal(rec.netWeight) : null,
-            status: rec.status,
-            availabilityStatus: rec.availabilityStatus,
-            stockMode: modeTracking.stockMode,
-            trackInventory: modeTracking.trackInventory,
-            publishedAt: ts.publishedAt,
-            inactiveAt: ts.inactiveAt,
-            archivedAt: ts.archivedAt,
-            submittedForReviewAt: ts.submittedForReviewAt,
-            rejectedAt: ts.rejectedAt,
-            updatedBy: session.user.id,
-            attributes: attrValidation.derivedLegacyJson as Prisma.InputJsonValue,
-            pricing: (rec.pricing || {}) as Prisma.InputJsonValue,
-            metadata: (rec.metadata || {}) as Prisma.InputJsonValue,
-          },
-          select: { id: true },
-        });
-
-        await persistValidatedAttributeValues(tx, created.id, attrValidation);
-        ids.push(created.id);
-      }
-
-      await tx.auditLog.create({
-        data: {
-          actorId: session.user.id,
-          actorRole,
-          action: "catalogue.bulk_import",
-          entityType: "shop",
-          entityId: shopId,
-          shopId,
-          reason: `Bulk CSV import committed ${ids.length} products (${preview.errorCount} rows skipped)`,
-          afterState: { importedCount: ids.length, errorCount: preview.errorCount },
-        },
+    for (let i = 0; i < preview.stagedRecords.length; i += CHUNK_SIZE) {
+      const slice = preview.stagedRecords.slice(i, i + CHUNK_SIZE);
+      const batchResult = await persistBulkStagedProductBatch({
+        shopId,
+        actorId: session.user.id,
+        actorRole,
+        records: slice,
+        forceDraft,
+        auditReason: `Bulk CSV/XLSX import committed ${slice.length} products (${preview.errorCount} rows skipped overall)`,
+        ...ctx,
       });
-
-      return ids;
-    });
+      createdProductIds.push(...batchResult.createdProductIds);
+      createdProducts.push(...batchResult.createdProducts);
+    }
 
     logger.info("Bulk catalogue import committed", {
       shopId,
       userId: session.user.id,
-      importedCount: createdIds.length,
+      importedCount: createdProductIds.length,
     });
 
     return successResponse({
-      importedCount: createdIds.length,
+      importedCount: createdProductIds.length,
       errorCount: preview.errorCount,
-      createdProductIds: createdIds,
+      createdProductIds,
+      createdProducts,
       preview,
     });
   } catch (error) {

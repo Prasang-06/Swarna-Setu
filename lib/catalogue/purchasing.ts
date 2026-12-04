@@ -42,15 +42,55 @@ const GOLD_PURITY_OR_METAL =
   /\b(gold|24k|24kt|22k|22kt|18k|18kt|14k|14kt|23k|916|750|585|999|995|bis 916|bis 750|bis 999|bis 585)\b/i;
 
 export function normalizePurchaseMode(raw: unknown): ProductPurchaseMode | null {
-  if (raw === "direct_buy" || raw === "quote_only" || raw === "both") {
-    return raw;
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (
+    clean === "direct_buy" ||
+    clean === "direct_purchase" ||
+    clean === "direct" ||
+    clean === "buy_now"
+  ) {
+    return "direct_buy";
+  }
+  if (
+    clean === "quote_only" ||
+    clean === "quotation_required" ||
+    clean === "quotation" ||
+    clean === "quote" ||
+    clean === "enquiry_only" ||
+    clean === "inquiry_only"
+  ) {
+    return "quote_only";
+  }
+  if (clean === "both" || clean === "hybrid" || clean === "direct_and_quote") {
+    return "both";
   }
   return null;
 }
 
 export function normalizeFulfilmentOption(raw: unknown): ProductFulfilmentOption {
-  if (raw === "collect_only" || raw === "deliver_only" || raw === "both") {
-    return raw;
+  if (typeof raw !== "string") return "collect_only";
+  const clean = raw.trim().toLowerCase().replace(/[\s&-]+/g, "_");
+  if (
+    clean === "collect_only" ||
+    clean === "shop_collect" ||
+    clean === "shop_and_collect" ||
+    clean === "collection_only" ||
+    clean === "pickup_only"
+  ) {
+    return "collect_only";
+  }
+  if (
+    clean === "deliver_only" ||
+    clean === "delivery_only" ||
+    clean === "shop_deliver" ||
+    clean === "shop_and_deliver" ||
+    clean === "home_delivery"
+  ) {
+    return "deliver_only";
+  }
+  if (clean === "both" || clean === "collect_and_deliver" || clean === "all") {
+    return "both";
   }
   return "collect_only";
 }
@@ -126,6 +166,18 @@ export function isCustomOrMadeToOrderProduct(
     CUSTOM_AVAILABILITY_OR_STOCK.has(product.availabilityStatus) ||
     CUSTOM_AVAILABILITY_OR_STOCK.has(product.stockMode)
   );
+}
+
+export function isProductCustomisationAvailable(
+  product: Pick<SerializedProduct, "availabilityStatus" | "stockMode" | "customisationAvailable" | "metadata">
+): boolean {
+  if (typeof product.customisationAvailable === "boolean") {
+    return product.customisationAvailable;
+  }
+  if (typeof product.metadata?.customisationAvailable === "boolean") {
+    return product.metadata.customisationAvailable;
+  }
+  return isCustomOrMadeToOrderProduct(product);
 }
 
 /**

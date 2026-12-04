@@ -138,6 +138,21 @@ export interface PopularCollectionTile {
   kind: "curated" | "taxonomy";
 }
 
+export interface HomepageSectionConfig {
+  showCategorySection: boolean;
+  showMaterialSection: boolean;
+  showBudgetSection: boolean;
+  showCollectionsSection: boolean;
+  showDailyWearSection: boolean;
+  showWeddingOccasionSection: boolean;
+  showTrendingSection: boolean;
+  showNewArrivalsSection: boolean;
+  showUnder50kSection: boolean;
+  showFeaturedJewellersSection: boolean;
+  showRecentlyViewedSection: boolean;
+  featuredCollectionSlugs: string[];
+}
+
 export interface HomepageDiscoveryPayload {
   shops: SerializedShop[];
   featuredCategories: TaxonomyNodeDTO[];
@@ -148,6 +163,12 @@ export interface HomepageDiscoveryPayload {
   goldRates: PublicGoldRateBoardDTO | null;
   totalActiveProducts: number;
   totalActiveShops: number;
+  dailyWearProducts?: SerializedProduct[];
+  weddingOccasionProducts?: SerializedProduct[];
+  trendingProducts?: SerializedProduct[];
+  under50kProducts?: SerializedProduct[];
+  curatedCollections?: PopularCollectionTile[];
+  merchandisingConfig?: HomepageSectionConfig;
 }
 
 export interface WishlistSyncResult {

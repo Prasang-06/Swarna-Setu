@@ -194,6 +194,10 @@ export function serializePublicProduct(
 
   const rawMeta = (product.metadata as Record<string, unknown> | null) ?? {};
   const explicitPurchaseMode = normalizePurchaseMode(rawMeta.purchaseMode);
+  const customisationAvailable =
+    typeof rawMeta.customisationAvailable === "boolean"
+      ? rawMeta.customisationAvailable
+      : null;
   const hasInventoryRows = Array.isArray(product.inventoryItems);
   const hasInventoryRecord = hasInventoryRows ? product.inventoryItems!.length > 0 : undefined;
   const inStock = hasInventoryRows
@@ -226,6 +230,7 @@ export function serializePublicProduct(
     fulfilmentOptions: normalizeFulfilmentOption(product.fulfilmentOptions),
     deliveryLeadDays: product.deliveryLeadDays ?? null,
     purchaseMode: explicitPurchaseMode,
+    customisationAvailable,
     ...(inStock !== undefined ? { inStock } : {}),
     ...(hasInventoryRecord !== undefined ? { hasInventoryRecord } : {}),
     attributes: (product.attributes as Record<string, unknown>) ?? {},
@@ -438,6 +443,7 @@ export async function findRankedSearchMatchIds(
     OR COALESCE(c_p2.name, '') ILIKE ${paramRef} ESCAPE '\\'
     OR s.display_name ILIKE ${paramRef} ESCAPE '\\'
     OR COALESCE(s.locality, '') ILIKE ${paramRef} ESCAPE '\\'
+    OR COALESCE(p.attributes::text, '') ILIKE ${paramRef} ESCAPE '\\'
     OR EXISTS (
       SELECT 1
       FROM public.product_attribute_values pav
@@ -548,6 +554,8 @@ export async function findRankedSearchMatchIds(
 
 const EFFECTIVE_PUBLIC_PRICE_SQL = `
   CASE
+    WHEN LOWER(COALESCE(p.metadata->>'isPriceVisible', 'true')) = 'false' THEN NULL
+    WHEN LOWER(COALESCE(p.metadata->>'purchaseMode', '')) IN ('quote_only', 'quotation_required') THEN NULL
     WHEN snap.id IS NOT NULL THEN
       CASE
         WHEN snap.pricing_mode = 'quote_only' THEN NULL

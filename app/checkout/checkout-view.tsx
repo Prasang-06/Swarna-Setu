@@ -68,6 +68,8 @@ interface CheckoutViewProps {
   initialSelectedOption: string | null;
   cartMode: boolean;
   paymentGatewayConfigured: boolean;
+  paymentCheckoutBlocked?: boolean;
+  paymentBlockReason?: string | null;
 }
 
 interface ShippingQuoteState {
@@ -86,6 +88,8 @@ export function CheckoutView({
   initialSelectedOption,
   cartMode,
   paymentGatewayConfigured,
+  paymentCheckoutBlocked = false,
+  paymentBlockReason = null,
 }: CheckoutViewProps) {
   const router = useRouter();
   const { cartItems, hydrated, clearCart, updateCartQuantity, removeFromCart } = useDemoStore();
@@ -428,6 +432,7 @@ export function CheckoutView({
 
   const canPlaceOrder =
     !busy &&
+    !paymentCheckoutBlocked &&
     !shippingHasBlockers &&
     (isQuotation ||
       (productData && !singleBlocked) ||
@@ -784,7 +789,7 @@ export function CheckoutView({
                     </div>
 
                     <div style={{ display: "grid", gap: 10, marginBottom: 18 }}>
-                      {productData && (
+                      {productData && productData.supportsDelivery && (
                         <label
                           style={{
                             display: "flex",
@@ -795,16 +800,14 @@ export function CheckoutView({
                               singleFulfilment === "home_delivery" ? "var(--gold)" : "var(--line)"
                             }`,
                             borderRadius: "var(--radius)",
-                            background: productData.supportsDelivery ? "var(--paper)" : "var(--paper-2)",
-                            opacity: productData.supportsDelivery ? 1 : 0.65,
-                            cursor: productData.supportsDelivery ? "pointer" : "not-allowed",
+                            background: "var(--paper)",
+                            cursor: "pointer",
                           }}
                         >
                           <input
                             type="radio"
                             name="singleFulfilment"
                             value="home_delivery"
-                            disabled={!productData.supportsDelivery}
                             checked={singleFulfilment === "home_delivery"}
                             onChange={() => setSingleFulfilment("home_delivery")}
                             style={{ marginTop: 3 }}
@@ -814,17 +817,19 @@ export function CheckoutView({
                               Home Delivery (Shop &amp; Deliver)
                             </div>
                             <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                              {productData.supportsDelivery
-                                ? `Insured dispatch to your verified delivery address${
-                                    productData.deliveryLeadDays
-                                      ? ` (${productData.deliveryLeadDays} day prep)`
-                                      : ""
-                                  }.`
-                                : productData.deliveryBlockedReason ||
-                                  "Home delivery is not available for this item."}
+                              Insured dispatch to your verified delivery address
+                              {productData.deliveryLeadDays
+                                ? ` (${productData.deliveryLeadDays} day prep)`
+                                : ""}
+                              .
                             </div>
                           </div>
                         </label>
+                      )}
+                      {productData && !productData.supportsDelivery && productData.deliveryBlockedReason && (
+                        <div className="inline-note" style={{ fontSize: 12 }}>
+                          <strong>Collection Only:</strong> {productData.deliveryBlockedReason}
+                        </div>
                       )}
 
                       {(isQuotation || productData?.supportsCollection) && (
@@ -1023,38 +1028,40 @@ export function CheckoutView({
                               Fulfilment from {group.shopName}
                             </strong>
                             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                              <button
-                                type="button"
-                                disabled={!group.supportsDelivery}
-                                className={`button button--sm ${
-                                  fType === "home_delivery" ? "button--gold" : "button--light"
-                                }`}
-                                onClick={() =>
-                                  setShopFulfilmentMap((prev) => ({
-                                    ...prev,
-                                    [group.shopId]: "home_delivery",
-                                  }))
-                                }
-                              >
-                                <Truck size={13} /> Home Delivery
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!group.supportsCollection}
-                                className={`button button--sm ${
-                                  fType === "in_store_collection"
-                                    ? "button--gold"
-                                    : "button--light"
-                                }`}
-                                onClick={() =>
-                                  setShopFulfilmentMap((prev) => ({
-                                    ...prev,
-                                    [group.shopId]: "in_store_collection",
-                                  }))
-                                }
-                              >
-                                <Store size={13} /> Showroom Collection
-                              </button>
+                              {group.supportsDelivery && (
+                                <button
+                                  type="button"
+                                  className={`button button--sm ${
+                                    fType === "home_delivery" ? "button--gold" : "button--light"
+                                  }`}
+                                  onClick={() =>
+                                    setShopFulfilmentMap((prev) => ({
+                                      ...prev,
+                                      [group.shopId]: "home_delivery",
+                                    }))
+                                  }
+                                >
+                                  <Truck size={13} /> Home Delivery
+                                </button>
+                              )}
+                              {group.supportsCollection && (
+                                <button
+                                  type="button"
+                                  className={`button button--sm ${
+                                    fType === "in_store_collection"
+                                      ? "button--gold"
+                                      : "button--light"
+                                  }`}
+                                  onClick={() =>
+                                    setShopFulfilmentMap((prev) => ({
+                                      ...prev,
+                                      [group.shopId]: "in_store_collection",
+                                    }))
+                                  }
+                                >
+                                  <Store size={13} /> Showroom Collection
+                                </button>
+                              )}
                             </div>
                             {!group.supportsDelivery && group.deliveryBlockedReason && (
                               <span style={{ fontSize: 11.5, color: "var(--muted)" }}>
@@ -1471,34 +1478,66 @@ export function CheckoutView({
 
                 {/* Honest Payment Infrastructure Status (No Fake Payment Gateway) */}
                 <div
+                  role={paymentCheckoutBlocked ? "alert" : undefined}
                   style={{
-                    background: "#FAF8F5",
-                    border: "1px solid rgba(179, 135, 56, 0.25)",
+                    background: paymentCheckoutBlocked ? "#fef2f2" : "#FAF8F5",
+                    border: paymentCheckoutBlocked
+                      ? "1px solid #ef4444"
+                      : "1px solid rgba(179, 135, 56, 0.25)",
                     borderRadius: "var(--radius)",
                     padding: 14,
                     fontSize: 12,
-                    color: "var(--ink)",
+                    color: paymentCheckoutBlocked ? "#991b1b" : "var(--ink)",
                     display: "grid",
                     gap: 6,
                     marginBottom: 20,
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, color: "var(--gold-dark)" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontWeight: 700,
+                      color: paymentCheckoutBlocked ? "#991b1b" : "var(--gold-dark)",
+                    }}
+                  >
                     <CreditCard size={15} />
                     <span>
                       {paymentGatewayConfigured
                         ? "Online Payment Gateway Ready"
-                        : "Payment Confirmation Pending Gateway Activation"}
+                        : paymentCheckoutBlocked
+                          ? "Checkout Paused: Live Payment Gateway Required"
+                          : "Payment Confirmation Pending Gateway Activation"}
                     </span>
                   </div>
-                  <p style={{ margin: 0, color: "var(--muted)", lineHeight: 1.45 }}>
+                  <p
+                    style={{
+                      margin: 0,
+                      color: paymentCheckoutBlocked ? "#7f1d1d" : "var(--muted)",
+                      lineHeight: 1.45,
+                    }}
+                  >
                     {paymentGatewayConfigured
                       ? "Placing your order reserves inventory atomically and initiates verified payment processing."
-                      : activeDeliveryShops.length > 0
-                        ? "Live online payment gateway credentials are not yet configured in this environment. Submitting places your order in Pending Payment state with stock reserved — no simulated payment capture is performed, and dispatch awaits verified payment confirmation."
-                        : "No online payment is captured without gateway verification. Your stock is reserved and an official Showroom Collection Pass is issued."}
+                      : paymentCheckoutBlocked
+                        ? paymentBlockReason ||
+                          "Live payment gateway credentials are not yet configured in production. Direct checkout cannot accept orders through an unverified payment flow."
+                        : activeDeliveryShops.length > 0
+                          ? "Staging/development mode without live gateway credentials: placing this order creates a Pending Payment record awaiting webhook verification (no payment is simulated)."
+                          : "Staging/development mode: your stock is reserved and an official Showroom Collection Pass is issued awaiting verified payment confirmation."}
                   </p>
                 </div>
+
+                {paymentCheckoutBlocked && productData && (
+                  <Link
+                    href={`/product/${productData.slug || productData.id}`}
+                    className="button button--light button--full"
+                    style={{ marginBottom: 10, justifyContent: "center" }}
+                  >
+                    Request Quotation Instead <ArrowRight size={15} />
+                  </Link>
+                )}
 
                 <button
                   type="submit"
@@ -1514,12 +1553,14 @@ export function CheckoutView({
                     gap: 8,
                   }}
                 >
-                  {busy
-                    ? "Securing Stock & Creating Order..."
-                    : activeDeliveryShops.length > 0
-                      ? "Confirm Order & Reserve Stock"
-                      : "Confirm & Generate Collection Pass"}
-                  {!busy && <ArrowRight size={16} />}
+                  {paymentCheckoutBlocked
+                    ? "Checkout Unavailable Without Live Gateway"
+                    : busy
+                      ? "Securing Stock & Creating Order..."
+                      : activeDeliveryShops.length > 0
+                        ? "Confirm Order & Reserve Stock"
+                        : "Confirm & Generate Collection Pass"}
+                  {!busy && !paymentCheckoutBlocked && <ArrowRight size={16} />}
                 </button>
               </div>
             </div>

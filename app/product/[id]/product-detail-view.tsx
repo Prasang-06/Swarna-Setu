@@ -45,7 +45,10 @@ import {
   getProductPrimaryImage,
   niceDate,
 } from "@/lib/catalogue/formatters";
-import { resolveProductPurchasePolicy } from "@/lib/catalogue/purchasing";
+import {
+  isProductCustomisationAvailable,
+  resolveProductPurchasePolicy,
+} from "@/lib/catalogue/purchasing";
 import { trackClientAnalyticsEvent } from "@/lib/analytics/client";
 
 const RING_SIZES = ["10", "12", "14 (Standard)", "16", "18", "20"];
@@ -105,6 +108,7 @@ export function ProductDetailView({
     email: initialSession?.authenticated ? initialSession.email || "" : "",
     phone: initialSession?.authenticated ? initialSession.phone || "" : "",
     contact: "Phone",
+    customisationDetails: "",
     notes: "",
   });
 
@@ -228,6 +232,7 @@ export function ProductDetailView({
   const isSaved = favorites.includes(product.id);
   const isCompared = compareIds.includes(product.id);
   const purchasePolicy = resolveProductPurchasePolicy(product);
+  const isCustomisable = isProductCustomisationAvailable(product);
   const isUnavailable =
     product.availabilityStatus === "unavailable" ||
     product.availabilityStatus === "out_of_stock" ||
@@ -252,6 +257,9 @@ export function ProductDetailView({
         ? `Custom modification enquiry for: ${product.title}`
         : `Product quotation enquiry for: ${product.title}`,
       selectedOption ? `Preferred size/length: ${selectedOption}` : null,
+      form.customisationDetails.trim()
+        ? `Customisation details: ${form.customisationDetails.trim()}`
+        : null,
       form.notes.trim() || null,
     ]
       .filter(Boolean)
@@ -267,6 +275,7 @@ export function ProductDetailView({
       enquiryType: customMode ? "custom_design" : "product_enquiry",
       metadata: {
         selectedOption: selectedOption || null,
+        customisationDetails: form.customisationDetails.trim() || null,
         preferredContact: form.contact,
       },
     });
@@ -803,11 +812,11 @@ export function ProductDetailView({
                             className="pdp-price-amount"
                             style={{ fontSize: 24 }}
                           >
-                            Price on Showroom Quotation
+                            Price on Request
                           </span>
                         </div>
                         <span className="pdp-price-type-pill quote">
-                          Direct Showroom Quote
+                          Showroom Quotation
                         </span>
                       </div>
 
@@ -884,6 +893,10 @@ export function ProductDetailView({
                       <Store size={11} /> Showroom Collection
                     </span>
                   )}
+                  <span className="badge badge--light" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <Sparkles size={11} />{" "}
+                    {isCustomisable ? "Customisation Available" : "Standard Design"}
+                  </span>
                 </div>
                 {!purchasePolicy.supportsDelivery && purchasePolicy.deliveryBlockedReason && (
                   <div style={{ color: "var(--muted)", fontSize: 11.5 }}>
@@ -948,7 +961,7 @@ export function ProductDetailView({
                           addToCart(product.id, quantity, selectedOption || undefined, true)
                         }
                       >
-                        <ShoppingBag size={16} /> Add to Bag
+                        <ShoppingBag size={16} /> Add to Cart
                       </button>
                     </div>
 
@@ -958,7 +971,7 @@ export function ProductDetailView({
                         className="button button--quiet"
                         onClick={() => openEnquiryModal(false)}
                       >
-                        Request Showroom Quotation &amp; Viewing <ArrowRight size={14} />
+                        Request Quotation <ArrowRight size={14} />
                       </button>
                     )}
                   </>
@@ -978,7 +991,7 @@ export function ProductDetailView({
                     className="button button--gold pdp-primary-cta"
                     onClick={() => openEnquiryModal(false)}
                   >
-                    Request Showroom Quotation &amp; Viewing
+                    Request Quotation
                     <ArrowRight size={16} />
                   </button>
                 )}
@@ -1065,7 +1078,9 @@ export function ProductDetailView({
                             <td>
                               {product.grossWeight
                                 ? `${product.grossWeight} g`
-                                : "Confirmed on enquiry"}
+                                : purchasePolicy.isGoldMaterial
+                                  ? "Confirmed on enquiry"
+                                  : "Not applicable"}
                             </td>
                           </tr>
                           <tr>
@@ -1073,7 +1088,9 @@ export function ProductDetailView({
                             <td>
                               {product.netWeight
                                 ? `${product.netWeight} g`
-                                : "Confirmed on enquiry"}
+                                : purchasePolicy.isGoldMaterial
+                                  ? "Confirmed on enquiry"
+                                  : "Not applicable"}
                             </td>
                           </tr>
                           {typedMetalPhysicalAttrs.length > 0 ? (
@@ -1471,15 +1488,15 @@ export function ProductDetailView({
               <div>
                 <span className="hero-eyebrow" style={{ marginBottom: 4 }}>
                   {customMode
-                    ? "Custom Design Request"
-                    : "Showroom Quotation Enquiry"}
+                    ? "Custom Design & Quotation Request"
+                    : "Request Quotation"}
                 </span>
                 <h2 id="pdp-enquiry-title">
                   {submittedEnquiry
                     ? "Enquiry Sent to Showroom"
                     : customMode
-                      ? `Customize: ${product.title}`
-                      : `Enquire: ${product.title}`}
+                      ? `Customize & Request Quotation: ${product.title}`
+                      : `Request Quotation: ${product.title}`}
                 </h2>
               </div>
               <button
@@ -1677,7 +1694,22 @@ export function ProductDetailView({
                     </div>
 
                     <div className="form-field form-field--full">
-                      <label htmlFor="pdp-notes">Enquiry Details *</label>
+                      <label htmlFor="pdp-custom-details">
+                        Customisation Details {isCustomisable ? "(Available for this piece)" : "(Optional)"}
+                      </label>
+                      <input
+                        id="pdp-custom-details"
+                        type="text"
+                        value={form.customisationDetails}
+                        onChange={(e) =>
+                          setForm({ ...form, customisationDetails: e.target.value })
+                        }
+                        placeholder="e.g. Ring size 14, 22K rose-gold finish, engraving initials, chain length 18 in"
+                      />
+                    </div>
+
+                    <div className="form-field form-field--full">
+                      <label htmlFor="pdp-notes">Customer Notes *</label>
                       <textarea
                         id="pdp-notes"
                         required
@@ -1687,7 +1719,7 @@ export function ProductDetailView({
                         onChange={(e) =>
                           setForm({ ...form, notes: e.target.value })
                         }
-                        placeholder="Ask for live price breakdown, showroom viewing appointment, sizing adjustment, or custom alteration notes."
+                        placeholder="Ask for itemized quote, making charge details, showroom viewing appointment, or custom specifications."
                       />
                     </div>
                   </div>
@@ -1705,7 +1737,7 @@ export function ProductDetailView({
                       disabled={busy}
                       className="button button--gold"
                     >
-                      {busy ? "Sending..." : "Submit Showroom Enquiry"}{" "}
+                      {busy ? "Sending..." : "Submit Enquiry"}{" "}
                       <ArrowRight size={14} />
                     </button>
                   </div>

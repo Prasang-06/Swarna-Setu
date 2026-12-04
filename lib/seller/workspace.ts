@@ -73,6 +73,8 @@ export async function loadSellerDashboardWorkspace(
       id: session.user.id,
       displayName: session.profile?.displayName ?? session.user.email?.split("@")[0] ?? "Jeweller",
       email: session.profile?.email ?? session.user.email ?? null,
+      phone: session.profile?.phone ?? session.user.phone ?? null,
+      accountStatus: session.profile?.accountStatus ?? "active",
     },
     availablePortals,
     memberships: activeMemberships.map((m) => ({

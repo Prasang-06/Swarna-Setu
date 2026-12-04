@@ -34,6 +34,11 @@ import { resolveProductTaxonomy } from "@/lib/taxonomy/tree";
 import { validateProductAttributes } from "@/lib/taxonomy/validator";
 import { ActionResponse, errorResponse, successResponse } from "@/lib/types/action-response";
 import {
+  DEFAULT_HOMEPAGE_SECTION_CONFIG,
+  HOMEPAGE_MERCHANDISING_SETTING_KEY,
+  normalizeHomepageSectionConfig,
+} from "@/lib/discovery/merchandising-config";
+import {
   AppError,
   ConflictError,
   ForbiddenError,
@@ -2060,19 +2065,35 @@ export async function getAdminPlatformSettingsWorkspaceAction(): Promise<
     ];
     const maintMap = new Map(maintenanceRows.map((m) => [m.portalCode, m]));
 
+    const settingsRows = settings.map((s) => ({
+      key: s.key,
+      value: (s.value as Record<string, unknown>) ?? {},
+      description: s.description,
+      updatedAt: s.updatedAt.toISOString(),
+      updatedByName: s.updater?.displayName ?? null,
+      editable:
+        canEdit &&
+        (s.key === "platform.info" ||
+          s.key === "catalogue.inventory_policy" ||
+          s.key === "onboarding.kyc_policy" ||
+          s.key === HOMEPAGE_MERCHANDISING_SETTING_KEY),
+    }));
+
+    if (!settingsRows.some((s) => s.key === HOMEPAGE_MERCHANDISING_SETTING_KEY)) {
+      settingsRows.push({
+        key: HOMEPAGE_MERCHANDISING_SETTING_KEY,
+        value: DEFAULT_HOMEPAGE_SECTION_CONFIG as unknown as Record<string, unknown>,
+        description:
+          "Configures homepage merchandising sections and featured multi-shop collection order.",
+        updatedAt: new Date(0).toISOString(),
+        updatedByName: null,
+        editable: canEdit,
+      });
+      settingsRows.sort((a, b) => a.key.localeCompare(b.key));
+    }
+
     return successResponse({
-      settings: settings.map((s) => ({
-        key: s.key,
-        value: (s.value as Record<string, unknown>) ?? {},
-        description: s.description,
-        updatedAt: s.updatedAt.toISOString(),
-        updatedByName: s.updater?.displayName ?? null,
-        editable:
-          canEdit &&
-          (s.key === "platform.info" ||
-            s.key === "catalogue.inventory_policy" ||
-            s.key === "onboarding.kyc_policy"),
-      })),
+      settings: settingsRows,
       maintenanceStates: portalCodes.map((code) => {
         const row = maintMap.get(code);
         return {
@@ -2168,7 +2189,11 @@ export async function updateAdminPortalMaintenanceAction(rawInput: {
 }
 
 export async function updateAdminPlatformSettingAction(rawInput: {
-  key: "platform.info" | "catalogue.inventory_policy" | "onboarding.kyc_policy";
+  key:
+    | "platform.info"
+    | "catalogue.inventory_policy"
+    | "onboarding.kyc_policy"
+    | "homepage.merchandising";
   value: Record<string, unknown>;
   reason: string;
 }): Promise<ActionResponse<{ key: string; updatedAt: string }>> {
@@ -2190,18 +2215,35 @@ export async function updateAdminPlatformSettingAction(rawInput: {
     const existing = await db.platformSetting.findUnique({
       where: { key: input.key },
     });
-    if (!existing || existing.isSecret) {
+    if (existing?.isSecret) {
+      throw new NotFoundError("Platform setting");
+    }
+    if (!existing && input.key !== HOMEPAGE_MERCHANDISING_SETTING_KEY) {
       throw new NotFoundError("Platform setting");
     }
 
-    const sanitizedValue = sanitizeAuditMetadata(input.value) as Prisma.InputJsonValue;
+    const normalizedInputValue =
+      input.key === HOMEPAGE_MERCHANDISING_SETTING_KEY
+        ? (normalizeHomepageSectionConfig(input.value) as unknown as Record<string, unknown>)
+        : input.value;
+
+    const sanitizedValue = sanitizeAuditMetadata(normalizedInputValue) as Prisma.InputJsonValue;
     const now = new Date();
 
     await db.$transaction(async (tx) => {
-      await tx.platformSetting.update({
+      await tx.platformSetting.upsert({
         where: { key: input.key },
-        data: {
+        update: {
           value: sanitizedValue,
+          updatedBy: session.user.id,
+          updatedAt: now,
+        },
+        create: {
+          key: input.key,
+          value: sanitizedValue,
+          description:
+            "Configures homepage merchandising sections and featured multi-shop collection order.",
+          isSecret: false,
           updatedBy: session.user.id,
           updatedAt: now,
         },
@@ -2215,7 +2257,7 @@ export async function updateAdminPlatformSettingAction(rawInput: {
           entityType: "platform_setting",
           entityId: input.key,
           reason: input.reason,
-          beforeState: sanitizeAuditMetadata(existing.value),
+          beforeState: sanitizeAuditMetadata(existing?.value ?? DEFAULT_HOMEPAGE_SECTION_CONFIG),
           afterState: sanitizedValue,
         },
       });

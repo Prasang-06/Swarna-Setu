@@ -66,6 +66,8 @@ export interface SerializedShop {
     isPrimary: boolean;
   }>;
   canEditProfile?: boolean;
+  ownerRepName?: string | null;
+  actorMembershipRole?: string | null;
   productCount?: number;
   activeBranchCount?: number;
   statusHistory?: Array<{
@@ -442,6 +444,16 @@ export async function getSellerShopWorkspaceAction(
         operatingHours: {
           orderBy: { dayOrder: "asc" },
         },
+        onboardingApplication: {
+          select: { contactPersonName: true },
+        },
+        memberships: {
+          where: { status: "active", role: "owner", revokedAt: null },
+          take: 1,
+          select: {
+            user: { select: { displayName: true } },
+          },
+        },
         statusHistory: {
           orderBy: { createdAt: "desc" },
           take: 15,
@@ -461,8 +473,18 @@ export async function getSellerShopWorkspaceAction(
       throw new NotFoundError("Showroom");
     }
 
+    const activeActorMembership = session.shopMemberships.find(
+      (m) => m.shopId === shopId && m.status === "active"
+    );
+    const ownerRepName =
+      shop.onboardingApplication?.contactPersonName ||
+      shop.memberships[0]?.user?.displayName ||
+      null;
+
     return successResponse({
       ...serializeShopBase(shop, { includePrivateFields: true, canEditProfile }),
+      ownerRepName,
+      actorMembershipRole: activeActorMembership?.role ?? null,
       productCount: shop._count.products,
       activeBranchCount: shop._count.branches,
       statusHistory: shop.statusHistory.map((h) => ({

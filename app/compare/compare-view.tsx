@@ -469,7 +469,7 @@ export function CompareView() {
                                 style={{ width: "100%", justifyContent: "center" }}
                                 onClick={() => addToCart(p.id, 1)}
                               >
-                                <ShoppingBag size={12} /> Add to Bag
+                                <ShoppingBag size={12} /> Add to Cart
                               </button>
                             </div>
                           ) : policy.primaryAction === "unavailable" ? (

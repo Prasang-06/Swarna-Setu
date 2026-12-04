@@ -29,8 +29,8 @@ export function formatCardPriceInfo(pricingSummary?: PublicPriceSummaryDTO | nul
 } {
   if (!pricingSummary || pricingSummary.pricingMode === "quote_only") {
     return {
-      primaryLabel: "Quotation on Showroom Enquiry",
-      secondaryLabel: "Verified Bespoke Pricing",
+      primaryLabel: "Price on Request",
+      secondaryLabel: "Showroom Quotation",
       isQuoteOnly: true,
       isStaleOrFallback: false,
     };
@@ -38,8 +38,8 @@ export function formatCardPriceInfo(pricingSummary?: PublicPriceSummaryDTO | nul
 
   if (pricingSummary.isRateUnavailable) {
     return {
-      primaryLabel: "Rate Pending — Enquiry Only",
-      secondaryLabel: `${pricingSummary.purityDisplayLabel} · Dynamic Rate`,
+      primaryLabel: "Price on Request",
+      secondaryLabel: `${pricingSummary.purityDisplayLabel} · Rate Pending`,
       isQuoteOnly: true,
       isStaleOrFallback: true,
     };

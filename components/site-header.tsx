@@ -5,8 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Gem,
   Heart,
+  HelpCircle,
   LogOut,
   MapPin,
   Menu,
@@ -41,19 +45,16 @@ import {
   getProductPrimaryImage,
   getShopMonogram,
 } from "@/lib/catalogue/formatters";
+import {
+  MAX_RECENT_SEARCHES,
+  MEGA_MENU_ITEMS,
+  PRICE_BUDGET_TIERS,
+  RECENT_SEARCHES_STORAGE_KEY,
+  SEARCH_INPUT_PLACEHOLDER,
+  buildTaxonomyCountLookup,
+} from "@/lib/discovery/navigation";
 import type { DiscoverySearchSuggestionResult } from "@/lib/discovery/types";
 import type { TaxonomyTreeRootNode } from "@/lib/taxonomy/types";
-
-const BASE_NAV_ITEMS: Array<{ name: string; href: string; isCustom?: boolean }> = [
-  { name: "All Jewellery", href: "/category/all" },
-  { name: "Gold (22K)", href: "/category/gold" },
-  { name: "Diamonds", href: "/category/diamonds" },
-];
-
-const TRAILING_NAV_ITEMS: Array<{ name: string; href: string; isCustom?: boolean }> = [
-  { name: "Bridal Sets", href: "/category/bridal" },
-  { name: "Custom Studio", href: "/custom-request", isCustom: true },
-];
 
 const EMPTY_SUGGESTIONS: DiscoverySearchSuggestionResult = {
   products: [],
@@ -61,6 +62,15 @@ const EMPTY_SUGGESTIONS: DiscoverySearchSuggestionResult = {
   categories: [],
   totalMatchingProducts: 0,
 };
+
+const QUICK_SEARCH_DISCOVERIES = [
+  { label: "22K Gold", href: "/category/gold" },
+  { label: "Diamonds", href: "/category/diamonds" },
+  { label: "925 Silver", href: "/category/silver-jewellery" },
+  { label: "Under ₹25K", href: "/search?maxPrice=25000" },
+  { label: "Under ₹50K", href: "/collections/under-50k" },
+  { label: "Shop by Jeweller", href: "/shops" },
+];
 
 export function SiteHeader() {
   const router = useRouter();
@@ -76,12 +86,17 @@ export function SiteHeader() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [suggestions, setSuggestions] = useState<DiscoverySearchSuggestionResult>(EMPTY_SUGGESTIONS);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [activeMegaMenuId, setActiveMegaMenuId] = useState<string | null>(null);
+  const [expandedMobileGroupId, setExpandedMobileGroupId] = useState<string | null>("all-jewellery");
 
   const searchRef = useRef<HTMLFormElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const signInMenuRef = useRef<HTMLDivElement>(null);
+  const megaMenuRef = useRef<HTMLDivElement>(null);
+  const megaCloseTimerRef = useRef<number | null>(null);
   const searchSeqRef = useRef(0);
 
   useEffect(() => {
@@ -176,6 +191,21 @@ export function SiteHeader() {
   }, [searchQuery]);
 
   useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(RECENT_SEARCHES_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setRecentSearches(
+          parsed.filter((s): s is string => typeof s === "string" && s.trim().length > 0).slice(0, MAX_RECENT_SEARCHES)
+        );
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }, []);
+
+  useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setSearchFocused(false);
@@ -183,29 +213,34 @@ export function SiteHeader() {
       if (signInMenuRef.current && !signInMenuRef.current.contains(e.target as Node)) {
         setSignInMenuOpen(false);
       }
+      if (megaMenuRef.current && !megaMenuRef.current.contains(e.target as Node)) {
+        setActiveMegaMenuId(null);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setSearchFocused(false);
+        setSignInMenuOpen(false);
+        setActiveMegaMenuId(null);
+      }
     }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
-  const navCategories = useMemo(() => {
-    const dbItems =
-      taxonomyRoots.length > 0
-        ? taxonomyRoots.slice(0, 7).map((root) => ({
-            name: root.name,
-            href: `/category/${root.slug}`,
-            isCustom: false,
-          }))
-        : [
-            { name: "Necklaces", href: "/category/necklaces", isCustom: false },
-            { name: "Earrings", href: "/category/earrings", isCustom: false },
-            { name: "Rings", href: "/category/rings", isCustom: false },
-            { name: "Bangles", href: "/category/bangles", isCustom: false },
-            { name: "Chains", href: "/category/chains", isCustom: false },
-            { name: "Pendants", href: "/category/pendants", isCustom: false },
-          ];
-    return [...BASE_NAV_ITEMS, ...dbItems, ...TRAILING_NAV_ITEMS];
-  }, [taxonomyRoots]);
+  const taxonomyCountMap = useMemo(
+    () => buildTaxonomyCountLookup(taxonomyRoots),
+    [taxonomyRoots]
+  );
+
+  const activeMegaItem = useMemo(
+    () => MEGA_MENU_ITEMS.find((item) => item.id === activeMegaMenuId) ?? null,
+    [activeMegaMenuId]
+  );
 
   // Do not render storefront header on Seller or Admin workspaces
   if (pathname.startsWith("/seller") || pathname.startsWith("/admin")) {
@@ -235,16 +270,65 @@ export function SiteHeader() {
     );
   }
 
+  function persistRecentSearch(rawTerm: string) {
+    const clean = rawTerm.trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [
+        clean,
+        ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase()),
+      ].slice(0, MAX_RECENT_SEARCHES);
+      try {
+        window.localStorage.setItem(
+          RECENT_SEARCHES_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  }
+
+  function clearRecentSearches() {
+    setRecentSearches([]);
+    try {
+      window.localStorage.removeItem(RECENT_SEARCHES_STORAGE_KEY);
+    } catch {
+      // Ignore storage delete errors
+    }
+  }
+
+  function openMegaMenu(id: string) {
+    if (megaCloseTimerRef.current) {
+      window.clearTimeout(megaCloseTimerRef.current);
+      megaCloseTimerRef.current = null;
+    }
+    setActiveMegaMenuId(id);
+  }
+
+  function scheduleCloseMegaMenu() {
+    if (megaCloseTimerRef.current) {
+      window.clearTimeout(megaCloseTimerRef.current);
+    }
+    megaCloseTimerRef.current = window.setTimeout(() => {
+      setActiveMegaMenuId(null);
+      megaCloseTimerRef.current = null;
+    }, 150);
+  }
+
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
     const q = searchQuery.trim();
     setSearchFocused(false);
     setMenuOpen(false);
     setMobileSearchOpen(false);
+    setActiveMegaMenuId(null);
     if (!q) {
       router.push("/search");
       return;
     }
+    persistRecentSearch(q);
     router.push(`/search?q=${encodeURIComponent(q)}`);
   }
 
@@ -281,14 +365,72 @@ export function SiteHeader() {
     ? (session.displayName || session.email?.split("@")[0] || "Account").split(" ")[0]
     : null;
 
-  const closeSearchMenus = () => {
+  const closeSearchMenus = (recordTerm?: string) => {
+    if (recordTerm) {
+      persistRecentSearch(recordTerm);
+    }
     setSearchFocused(false);
     setMobileSearchOpen(false);
+    setActiveMegaMenuId(null);
     setSearchQuery("");
   };
 
   const renderSearchDropdown = () => {
-    if (!cleanQ) return null;
+    if (!cleanQ) {
+      return (
+        <div className="search-dropdown-menu" role="listbox" aria-label="Search suggestions and recent searches">
+          {recentSearches.length > 0 && (
+            <div className="search-dropdown-section">
+              <div className="search-dropdown-header-row">
+                <span className="search-dropdown-header" style={{ padding: 0 }}>
+                  Recent Searches
+                </span>
+                <button
+                  type="button"
+                  className="search-clear-history-btn"
+                  onClick={clearRecentSearches}
+                >
+                  Clear
+                </button>
+              </div>
+              <div className="search-cat-chips">
+                {recentSearches.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    className="facet-pill-btn"
+                    onClick={() => {
+                      persistRecentSearch(term);
+                      closeSearchMenus();
+                      router.push(`/search?q=${encodeURIComponent(term)}`);
+                    }}
+                  >
+                    <Clock size={10} style={{ marginRight: 4, verticalAlign: "middle" }} />
+                    {term}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="search-dropdown-section">
+            <div className="search-dropdown-header">Popular Searches &amp; Budgets</div>
+            <div className="search-cat-chips">
+              {QUICK_SEARCH_DISCOVERIES.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="facet-pill-btn"
+                  onClick={() => closeSearchMenus()}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="search-dropdown-menu" role="listbox">
         {suggestionsLoading && !hasAnySuggestion ? (
@@ -306,7 +448,7 @@ export function SiteHeader() {
                       key={cat.id}
                       href={`/category/${cat.slug}`}
                       className="facet-pill-btn"
-                      onClick={closeSearchMenus}
+                      onClick={() => closeSearchMenus(cleanQ)}
                     >
                       <Tag size={10} style={{ marginRight: 4, verticalAlign: "middle" }} />
                       {cat.name}
@@ -327,7 +469,7 @@ export function SiteHeader() {
                       key={prod.id}
                       href={`/product/${getProductPathId(prod)}`}
                       className="search-dropdown-item"
-                      onClick={closeSearchMenus}
+                      onClick={() => closeSearchMenus(cleanQ)}
                     >
                       <JewelleryImage
                         src={getProductPrimaryImage(prod)}
@@ -359,7 +501,7 @@ export function SiteHeader() {
                     key={s.id}
                     href={`/shops/${s.slug}`}
                     className="search-dropdown-item search-dropdown-shop"
-                    onClick={closeSearchMenus}
+                    onClick={() => closeSearchMenus(cleanQ)}
                   >
                     <span className="search-shop-avatar">
                       {getShopMonogram(s.displayName)}
@@ -379,6 +521,7 @@ export function SiteHeader() {
               <Link
                 href={`/search?q=${encodeURIComponent(cleanQ)}`}
                 onClick={() => {
+                  persistRecentSearch(cleanQ);
                   setSearchFocused(false);
                   setMobileSearchOpen(false);
                 }}
@@ -393,7 +536,7 @@ export function SiteHeader() {
           <div className="search-dropdown-empty">
             <span>No pieces found matching &ldquo;{cleanQ}&rdquo;</span>
             <small>
-              Try searching for &ldquo;Saaj&rdquo;, &ldquo;Mangalsutra&rdquo;,
+              Try searching for &ldquo;Rings&rdquo;, &ldquo;Mangalsutra&rdquo;,
               &ldquo;Diamond&rdquo; or a Nagpur showroom
             </small>
           </div>
@@ -478,7 +621,7 @@ export function SiteHeader() {
                 id="site-search-input"
                 type="search"
                 autoComplete="off"
-                placeholder="Search jewellery, 22K gold, SKU, diamond, or Nagpur showrooms..."
+                placeholder={SEARCH_INPUT_PLACEHOLDER}
                 value={searchQuery}
                 onFocus={() => setSearchFocused(true)}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -708,7 +851,7 @@ export function SiteHeader() {
                   ref={mobileSearchInputRef}
                   type="search"
                   autoComplete="off"
-                  placeholder="Search 22K gold, diamonds, SKU or showrooms..."
+                  placeholder={SEARCH_INPUT_PLACEHOLDER}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   aria-label="Search jewellery and showrooms"
@@ -732,24 +875,100 @@ export function SiteHeader() {
           </div>
         )}
 
-        <nav className="header-categories-nav" aria-label="Jewellery categories">
-          <div className="container-wide categories-inner">
-            {navCategories.map((cat) => (
-              <Link
-                key={`${cat.name}-${cat.href}`}
-                href={cat.href}
-                className={`category-nav-link ${cat.isCustom ? "is-accent" : ""}`}
-                onClick={() => setMenuOpen(false)}
-              >
-                {cat.isCustom && <Sparkles size={12} className="accent-icon" />}
-                {cat.name}
-              </Link>
-            ))}
-          </div>
-        </nav>
+        <div
+          className="mega-nav-wrapper"
+          ref={megaMenuRef}
+          onMouseLeave={scheduleCloseMegaMenu}
+        >
+          <nav className="header-categories-nav" aria-label="Jewellery categories and collections">
+            <div className="container-wide categories-inner">
+              {MEGA_MENU_ITEMS.map((item) => {
+                const isOpen = activeMegaMenuId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="mega-nav-trigger-wrap"
+                    onMouseEnter={() => openMegaMenu(item.id)}
+                  >
+                    <Link
+                      href={item.href}
+                      className={`category-nav-link ${item.isAccent ? "is-accent" : ""} ${isOpen ? "is-open" : ""}`}
+                      aria-expanded={isOpen}
+                      aria-haspopup="true"
+                      onFocus={() => openMegaMenu(item.id)}
+                      onClick={() => {
+                        setActiveMegaMenuId(null);
+                        setMenuOpen(false);
+                      }}
+                    >
+                      {item.isAccent && <Sparkles size={12} className="accent-icon" />}
+                      <span>{item.label}</span>
+                      <ChevronDown size={11} className="mega-chevron" aria-hidden="true" />
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </nav>
+
+          {activeMegaItem && (
+            <div
+              className="mega-menu-panel"
+              role="region"
+              aria-label={`${activeMegaItem.label} navigation menu`}
+              onMouseEnter={() => openMegaMenu(activeMegaItem.id)}
+            >
+              <div className="container-wide mega-menu-grid">
+                <div className="mega-menu-columns">
+                  {activeMegaItem.columns.map((col) => (
+                    <div key={col.title} className="mega-menu-col">
+                      <h3 className="mega-menu-col-title">{col.title}</h3>
+                      <ul className="mega-menu-link-list">
+                        {col.links.map((link) => {
+                          const slugCount = link.taxonomySlug
+                            ? taxonomyCountMap[link.taxonomySlug.toLowerCase()]
+                            : undefined;
+                          return (
+                            <li key={`${link.label}-${link.href}`}>
+                              <Link
+                                href={link.href}
+                                className="mega-menu-link"
+                                onClick={() => setActiveMegaMenuId(null)}
+                              >
+                                <span>{link.label}</span>
+                                {typeof slugCount === "number" && slugCount > 0 && (
+                                  <span className="mega-menu-count">{slugCount}</span>
+                                )}
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mega-menu-featured-card">
+                  <span className="mega-featured-eyebrow">
+                    {activeMegaItem.featuredCard.eyebrow}
+                  </span>
+                  <h4>{activeMegaItem.featuredCard.title}</h4>
+                  <p>{activeMegaItem.featuredCard.description}</p>
+                  <Link
+                    href={activeMegaItem.featuredCard.href}
+                    className="button button--gold button--sm"
+                    onClick={() => setActiveMegaMenuId(null)}
+                  >
+                    {activeMegaItem.featuredCard.ctaLabel} <ArrowRight size={13} />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
         {menuOpen && (
-          <div className="mobile-menu-drawer">
+          <div className="mobile-menu-drawer" aria-label="Mobile navigation drawer">
             <form onSubmit={handleSearchSubmit} className="mobile-menu-search">
               <div className="search-field">
                 <button
@@ -761,7 +980,7 @@ export function SiteHeader() {
                   <Search size={15} />
                 </button>
                 <input
-                  placeholder="Search jewellery & showrooms..."
+                  placeholder={SEARCH_INPUT_PLACEHOLDER}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   aria-label="Search jewellery and showrooms"
@@ -770,22 +989,84 @@ export function SiteHeader() {
             </form>
 
             <div className="mobile-category-list">
-              <div className="mobile-section-title">Shop by Category</div>
-              {navCategories.map((cat) => (
-                <Link
-                  key={`m-${cat.name}-${cat.href}`}
-                  href={cat.href}
-                  className="mobile-nav-item"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  <span>{cat.name}</span>
-                  <ArrowRight size={14} />
-                </Link>
-              ))}
+              <div className="mobile-section-title">Browse by Material &amp; Category</div>
+              {MEGA_MENU_ITEMS.map((group) => {
+                const isExpanded = expandedMobileGroupId === group.id;
+                const flatLinks = group.columns.flatMap((col) => col.links);
+                return (
+                  <div key={group.id} className="mobile-accordion-group">
+                    <div className="mobile-accordion-head">
+                      <Link
+                        href={group.href}
+                        className="mobile-accordion-title-link"
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        {group.label}
+                      </Link>
+                      <button
+                        type="button"
+                        className="mobile-accordion-toggle"
+                        aria-expanded={isExpanded}
+                        aria-label={`Toggle ${group.label} submenu`}
+                        onClick={() =>
+                          setExpandedMobileGroupId(isExpanded ? null : group.id)
+                        }
+                      >
+                        {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </button>
+                    </div>
+                    {isExpanded && (
+                      <div className="mobile-accordion-links">
+                        {flatLinks.map((link) => (
+                          <Link
+                            key={`mob-${group.id}-${link.label}`}
+                            href={link.href}
+                            className="mobile-accordion-sublink"
+                            onClick={() => setMenuOpen(false)}
+                          >
+                            <span>{link.label}</span>
+                            <ArrowRight size={12} />
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div>
+              <div className="mobile-section-title">Shop by Budget</div>
+              <div className="mobile-budget-pills">
+                {PRICE_BUDGET_TIERS.map((tier) => (
+                  <Link
+                    key={tier.slug}
+                    href={tier.href}
+                    className="facet-pill-btn"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {tier.shortLabel}
+                  </Link>
+                ))}
+              </div>
             </div>
 
             <div className="mobile-menu-tools">
-              <div className="mobile-section-title">Account &amp; Portals</div>
+              <div className="mobile-section-title">Jewellers, Account &amp; Support</div>
+              <Link
+                href="/shops"
+                className="mobile-tool-link"
+                onClick={() => setMenuOpen(false)}
+              >
+                <Store size={16} /> Verified Jewellers Directory
+              </Link>
+              <Link
+                href="/help"
+                className="mobile-tool-link"
+                onClick={() => setMenuOpen(false)}
+              >
+                <HelpCircle size={16} /> Help Centre &amp; Buying Guides
+              </Link>
               {session?.authenticated ? (
                 <>
                   <Link

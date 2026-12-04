@@ -51,6 +51,10 @@ import {
   serializePublicProduct,
   type PublicProductRow,
 } from "@/lib/discovery/server";
+import {
+  buildHomepageMerchandisingSlices,
+  loadHomepageSectionConfig,
+} from "@/lib/discovery/merchandising-config";
 import type {
   CompareMatrixResult,
   DiscoveryFilterState,
@@ -689,7 +693,14 @@ export async function getHomepageDiscoveryDataAction(
   rawGuestRecentIds: string[] = []
 ): Promise<ActionResponse<HomepageDiscoveryPayload>> {
   try {
-    const [policy, taxonomyCounts, taxonomyCtx, goldRatesRes, session] = await Promise.all([
+    const [
+      policy,
+      taxonomyCounts,
+      taxonomyCtx,
+      goldRatesRes,
+      session,
+      merchandisingConfig,
+    ] = await Promise.all([
       getCatalogueInventoryPolicy(db),
       loadPublicTaxonomyTreeWithCounts(db),
       loadTaxonomyCatalog(db, {
@@ -698,6 +709,7 @@ export async function getHomepageDiscoveryDataAction(
       }),
       getPublicCurrentGoldRatesAction(),
       getCurrentSession(),
+      loadHomepageSectionConfig(db),
     ]);
 
     const { activeChainIds } = resolveActiveHierarchyCategories(taxonomyCtx);
@@ -758,7 +770,7 @@ export async function getHomepageDiscoveryDataAction(
       db.product.findMany({
         where: productWhere,
         orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
-        take: 32,
+        take: 48,
         include: buildPublicProductInclude(false),
       }),
       db.product.count({ where: productWhere }),
@@ -869,9 +881,14 @@ export async function getHomepageDiscoveryDataAction(
         };
       });
 
+    const merchandisingSlices = buildHomepageMerchandisingSlices(
+      allSerializedRecent,
+      merchandisingConfig
+    );
+
     return successResponse({
       shops,
-      featuredCategories: rootNodes.slice(0, 8),
+      featuredCategories: rootNodes.slice(0, 10),
       popularCollections,
       featuredProducts,
       recentProducts,
@@ -879,6 +896,12 @@ export async function getHomepageDiscoveryDataAction(
       goldRates: goldRatesRes.success ? goldRatesRes.data : null,
       totalActiveProducts,
       totalActiveShops: shops.length,
+      dailyWearProducts: merchandisingSlices.dailyWearProducts,
+      weddingOccasionProducts: merchandisingSlices.weddingOccasionProducts,
+      trendingProducts: merchandisingSlices.trendingProducts,
+      under50kProducts: merchandisingSlices.under50kProducts,
+      curatedCollections: merchandisingSlices.curatedCollections,
+      merchandisingConfig,
     });
   } catch (error) {
     if (error instanceof AppError) {

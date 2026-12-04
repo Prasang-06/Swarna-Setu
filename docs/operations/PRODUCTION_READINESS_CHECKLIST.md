@@ -61,6 +61,7 @@
 - [x] **Zero-Fabrication Shipping Engine**: Delivery checkout halted when rates are unconfigured or destinations are unserviceable; zero fictitious freight calculations.
 - [x] **Courier Webhook Cryptography**: Inbound webhook verification at `/api/fulfilment/webhook/[provider]` with HMAC-SHA256 signature checking and composite unique constraint replay protection.
 - [x] **Inventory Movement Parity**: Identical double-spend protection across both collection and delivery; permanent stock deduction strictly upon physical passcode verification.
+- [x] **Bulk Catalogue Onboarding & Hybrid Purchase Architecture (`docs/catalogue/`)**: Multi-shop CSV/XLSX import with batched commits (`25` rows/batch), PKZIP SKU photo matching with traversal/CRC32/magic-byte validation, downloadable failed-row CSV report, draft-first bulk publishing, consistent `Buy Now` / `Add to Cart` / `Request Quotation` CTAs, seller-configurable `purchaseMode` (`direct_buy`, `quote_only`, `both`), and fail-closed production checkout guard when live payment gateway keys (`PAYMENT_PROVIDER_KEY` / `PAYMENT_PROVIDER_SECRET`) are absent.
 - [ ] **Founder Commercial Decisions (Pre-Launch Action)**: Formal founder sign-off on 12 commercial logistics policies documented in `docs/fulfilment/DELIVERY_BUSINESS_DECISIONS.md` (3PL carrier contracts, transit insurance, liability allocation, return policy).
 
 ---

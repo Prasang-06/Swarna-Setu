@@ -82,7 +82,7 @@ import {
   bulkProductLifecycleAction,
   deleteUnreferencedDraftAction,
   duplicateProductAction,
-  executeBulkCatalogueImportAction,
+  executeBulkCatalogueImportBatchAction,
   getShopCatalogueCapabilitiesAction,
   listShopProductsAction,
   removeProductImageAction,
@@ -93,7 +93,7 @@ import {
   transitionProductLifecycleAction,
   uploadProductImageAction,
   uploadProductVideoAction,
-  validateBulkCatalogueImportAction,
+  validateBulkSpreadsheetImportAction,
   type ListProductsOptions,
   type SerializedCategory,
   type SerializedProduct,
@@ -172,7 +172,11 @@ import type {
   ShopBranchEligibilitySummary,
   ShopBranchWorkspaceDTO,
 } from "@/lib/branches/types";
-import type { ImportPreviewResult } from "@/lib/catalogue/csv-import";
+import {
+  buildFailedRowsCsv,
+  type ImportPreviewResult,
+} from "@/lib/catalogue/csv-import";
+import type { BulkImageUploadSummary } from "@/lib/catalogue/bulk-image-upload";
 import { resolveProductPurchasePolicy } from "@/lib/catalogue/purchasing";
 import type { ProductStatus, ShopCatalogueCapabilities } from "@/lib/catalogue/schemas";
 import type {
@@ -259,6 +263,8 @@ interface SellerDashboardProps {
     id: string;
     displayName: string;
     email: string | null;
+    phone?: string | null;
+    accountStatus?: string | null;
   };
   availablePortals?: PortalType[];
   memberships: SellerMembershipSummary[];
@@ -604,13 +610,34 @@ export default function SellerDashboardView({
   const [videoUrlInput, setVideoUrlInput] = useState("");
   const videoFileInputRef = useRef<HTMLInputElement>(null);
 
-  // CSV Bulk Import state
+  // CSV / XLSX / ZIP Bulk Import state
   const [csvContent, setCsvContent] = useState("");
+  const [xlsxBase64, setXlsxBase64] = useState<string | null>(null);
   const [csvFileName, setCsvFileName] = useState("");
   const [csvPreview, setCsvPreview] = useState<ImportPreviewResult | null>(null);
   const [validatingCsv, setValidatingCsv] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
+  const [forceImportAsDraft, setForceImportAsDraft] = useState(true);
+  const [importProgress, setImportProgress] = useState<{
+    phase: "products" | "images" | "publishing" | "done";
+    completed: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const [bulkZipFile, setBulkZipFile] = useState<File | null>(null);
+  const [bulkLooseImages, setBulkLooseImages] = useState<File[]>([]);
+  const [availableImageNames, setAvailableImageNames] = useState<string[]>([]);
+  const [lastImportSummary, setLastImportSummary] = useState<{
+    importedCount: number;
+    errorCount: number;
+    createdProductIds: string[];
+    imageSummary: BulkImageUploadSummary | null;
+  } | null>(null);
+  const [uploadingBulkImagesOnly, setUploadingBulkImagesOnly] = useState(false);
+  const [publishingImportedDrafts, setPublishingImportedDrafts] = useState(false);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const bulkZipInputRef = useRef<HTMLInputElement>(null);
+  const bulkImagesInputRef = useRef<HTMLInputElement>(null);
 
   // Enquiry workspace modal (reply, status, assignee, internal notes, report)
   const [activeEnquiry, setActiveEnquiry] = useState<SerializedEnquiry | null>(null);
@@ -1735,62 +1762,54 @@ export default function SellerDashboardView({
     await refreshProductsOnly();
   }
 
-  // CSV handlers
-  function handleDownloadCsvTemplate() {
-    exportRowsToCsv(
-      "aurivon_catalogue_template.csv",
-      [
-        "title",
-        "categorySlug",
-        "sku",
-        "grossWeight",
-        "netWeight",
-        "status",
-        "stockMode",
-        "availabilityStatus",
-        "purity",
-        "metalType",
-        "hallmark",
-        "huid",
-        "stoneDetails",
-        "description",
-      ],
-      [
-        [
-          "Nagpur Heritage Temple Haar",
-          "necklaces",
-          "AUR-NGP-101",
-          34.5,
-          33.8,
-          "active",
-          "standard",
-          "available",
-          "22K",
-          "Yellow Gold",
-          "BIS 916",
-          "H9A2K4",
-          "Uncut Kempu accents",
-          "Traditional handcrafted necklace crafted in Nagpur.",
-        ],
-        [
-          "Bridal Polki Choker Set",
-          "bridal-sets",
-          "AUR-NGP-102",
-          48.0,
-          42.5,
-          "draft",
-          "made_to_order",
-          "made_to_order",
-          "22K",
-          "Yellow Gold",
-          "BIS 916",
-          "",
-          "Syndicate polki and pearl drops",
-          "Made-to-order bridal collar with custom sizing.",
-        ],
-      ]
-    );
-    showToast("Downloaded CSV catalogue template.", "success");
+  // CSV / XLSX / ZIP Bulk Import helpers & handlers
+  function extractZipImageNamesFromArrayBuffer(buffer: ArrayBuffer): string[] {
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 22) return [];
+    const minOff = Math.max(0, bytes.length - 65557);
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= minOff; i--) {
+      if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+        eocd = i;
+        break;
+      }
+    }
+    if (eocd < 0) return [];
+    const total = view.getUint16(eocd + 10, true);
+    let ptr = view.getUint32(eocd + 16, true);
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    const names: string[] = [];
+    for (let i = 0; i < total && ptr + 46 <= bytes.length; i++) {
+      if (view.getUint32(ptr, true) !== 0x02014b50) break;
+      const nameLen = view.getUint16(ptr + 28, true);
+      const extraLen = view.getUint16(ptr + 30, true);
+      const commentLen = view.getUint16(ptr + 32, true);
+      const rawName = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+      ptr += 46 + nameLen + extraLen + commentLen;
+      const clean = rawName.replace(/\\/g, "/");
+      if (clean.endsWith("/") || clean.startsWith("__MACOSX/")) continue;
+      const base = clean.split("/").pop() || "";
+      if (base.startsWith("._")) continue;
+      if (/\.(jpg|jpeg|png|webp)$/i.test(base)) {
+        names.push(base);
+      }
+    }
+    return names;
+  }
+
+  function handleDownloadFailedRowsCsv() {
+    if (!csvPreview || csvPreview.failedRows.length === 0) return;
+    const failedCsv = buildFailedRowsCsv(csvPreview);
+    if (!failedCsv) return;
+    const blob = new Blob([failedCsv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${shop?.slug || "aurivon"}_failed_import_rows.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${csvPreview.failedRows.length} failed row(s) for correction.`, "info");
   }
 
   async function handleExportShopCatalogue() {
@@ -1815,17 +1834,22 @@ export default function SellerDashboardView({
     exportRowsToCsv(
       `${shop?.slug || "showroom"}_catalogue_export.csv`,
       [
+        "sku",
         "title",
         "categorySlug",
         "categoryPath",
-        "sku",
+        "metalType",
+        "purity",
         "grossWeight",
         "netWeight",
+        "price",
+        "pricingMode",
+        "purchaseMode",
+        "fulfilmentOptions",
+        "customisationAvailable",
         "status",
         "stockMode",
         "availabilityStatus",
-        "purity",
-        "metalType",
         "metalColour",
         "finish",
         "hallmark",
@@ -1841,17 +1865,22 @@ export default function SellerDashboardView({
         "description",
       ],
       exportList.map((p) => [
+        p.sku ?? "",
         p.title,
         p.category?.slug ?? "",
         p.taxonomy?.displayPath || p.category?.name || "",
-        p.sku ?? "",
+        readTypedOrLegacy(p, "metal_type", "metalType"),
+        readTypedOrLegacy(p, "purity", "purity"),
         p.grossWeight ?? "",
         p.netWeight ?? "",
+        p.pricingSummary?.estimatedTotal ?? "",
+        p.pricingSummary?.pricingMode ?? "",
+        p.purchaseMode ?? "",
+        p.fulfilmentOptions ?? "collect_only",
+        p.customisationAvailable ? "Yes" : "No",
         p.status,
         p.stockMode ?? "standard",
         p.availabilityStatus,
-        readTypedOrLegacy(p, "purity", "purity"),
-        readTypedOrLegacy(p, "metal_type", "metalType"),
         readTypedOrLegacy(p, "metal_colour", "metalColour"),
         readTypedOrLegacy(p, "finish", "finish"),
         readTypedOrLegacy(p, "hallmark", "hallmark"),
@@ -1874,25 +1903,79 @@ export default function SellerDashboardView({
     const file = e.target.files?.[0];
     if (!file) return;
     setCsvFileName(file.name);
+    setCsvPreview(null);
+    setLastImportSummary(null);
+
+    if (file.name.toLowerCase().endsWith(".xlsx")) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const buf = ev.target?.result;
+        if (buf instanceof ArrayBuffer) {
+          const bytes = new Uint8Array(buf);
+          let binary = "";
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+          }
+          setXlsxBase64(btoa(binary));
+          setCsvContent("");
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = (ev) => {
       const text = typeof ev.target?.result === "string" ? ev.target.result : "";
+      setXlsxBase64(null);
       setCsvContent(text);
-      setCsvPreview(null);
     };
     reader.readAsText(file);
   }
 
+  function handleBulkZipSelected(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    setBulkZipFile(file);
+    if (!file) {
+      setAvailableImageNames(bulkLooseImages.map((f) => f.name));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const buf = ev.target?.result;
+      if (buf instanceof ArrayBuffer) {
+        const zipNames = extractZipImageNamesFromArrayBuffer(buf);
+        const merged = Array.from(new Set([...zipNames, ...bulkLooseImages.map((f) => f.name)]));
+        setAvailableImageNames(merged);
+        showToast(`Scanned ZIP archive: found ${zipNames.length} image file(s).`, "info");
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function handleBulkLooseImagesSelected(e: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(e.target.files ?? []);
+    setBulkLooseImages(selected);
+    const looseNames = selected.map((f) => f.name);
+    setAvailableImageNames(Array.from(new Set([...looseNames])));
+  }
+
   async function handleValidateCsv() {
-    if (!activeShopId || !csvContent.trim()) {
-      showToast("Upload or paste CSV content first.", "error");
+    if (!activeShopId || (!csvContent.trim() && !xlsxBase64)) {
+      showToast("Upload a .csv / .xlsx file or paste CSV content first.", "error");
       return;
     }
     setValidatingCsv(true);
-    const res = await validateBulkCatalogueImportAction(activeShopId, csvContent);
+    const res = await validateBulkSpreadsheetImportAction(activeShopId, {
+      csvContent: xlsxBase64 ? undefined : csvContent,
+      xlsxBase64: xlsxBase64 ?? undefined,
+      availableImageFilenames: availableImageNames,
+      forceDraft: forceImportAsDraft,
+    });
     setValidatingCsv(false);
     if (!res.success) {
-      showToast(res.error.message || "CSV preview validation failed.", "error");
+      showToast(res.error.message || "Spreadsheet preview validation failed.", "error");
       return;
     }
     setCsvPreview(res.data);
@@ -1902,20 +1985,193 @@ export default function SellerDashboardView({
     );
   }
 
+  async function uploadSelectedBulkImages(targetProductIds?: string[]): Promise<BulkImageUploadSummary | null> {
+    if (!activeShopId) return null;
+    if (!bulkZipFile && bulkLooseImages.length === 0) return null;
+
+    const fd = new FormData();
+    fd.set("shopId", activeShopId);
+    if (bulkZipFile) fd.set("zipFile", bulkZipFile);
+    for (const img of bulkLooseImages) {
+      fd.append("images", img);
+    }
+    if (targetProductIds && targetProductIds.length > 0) {
+      fd.set("productIds", targetProductIds.join(","));
+    }
+
+    const resp = await fetch("/api/seller/bulk-import/images", {
+      method: "POST",
+      body: fd,
+    });
+    const json = (await resp.json()) as {
+      success: boolean;
+      data?: BulkImageUploadSummary;
+      error?: string;
+    };
+    if (!resp.ok || !json.success || !json.data) {
+      throw new Error(json.error || "Bulk photo upload failed.");
+    }
+    return json.data;
+  }
+
   async function handleExecuteCsvImport() {
-    if (!activeShopId || !csvContent.trim()) return;
+    if (!activeShopId || !csvPreview || csvPreview.stagedRecords.length === 0) return;
     setImportingCsv(true);
-    const res = await executeBulkCatalogueImportAction(activeShopId, csvContent);
-    setImportingCsv(false);
-    if (!res.success) {
-      showToast(res.error.message || "Bulk CSV import failed.", "error");
+    setLastImportSummary(null);
+
+    const records = csvPreview.stagedRecords;
+    const BATCH_SIZE = 25;
+    const totalBatches = Math.ceil(records.length / BATCH_SIZE);
+    const allCreatedIds: string[] = [];
+
+    try {
+      for (let b = 0; b < totalBatches; b++) {
+        const slice = records.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
+        setImportProgress({
+          phase: "products",
+          completed: allCreatedIds.length,
+          total: records.length,
+          label: `Importing batch ${b + 1} of ${totalBatches} (${allCreatedIds.length}/${records.length} products)...`,
+        });
+
+        const batchRes = await executeBulkCatalogueImportBatchAction(activeShopId, {
+          records: slice,
+          forceDraft: forceImportAsDraft,
+          batchNumber: b + 1,
+          totalBatches,
+        });
+
+        if (!batchRes.success) {
+          showToast(
+            `Batch ${b + 1}/${totalBatches} failed: ${batchRes.error.message}`,
+            "error"
+          );
+          setImportingCsv(false);
+          setImportProgress(null);
+          return;
+        }
+        allCreatedIds.push(...batchRes.data.createdProductIds);
+      }
+
+      let imageSummary: BulkImageUploadSummary | null = null;
+      if (bulkZipFile || bulkLooseImages.length > 0) {
+        setImportProgress({
+          phase: "images",
+          completed: allCreatedIds.length,
+          total: records.length,
+          label: `Matching and uploading product photos for ${allCreatedIds.length} product(s)...`,
+        });
+        imageSummary = await uploadSelectedBulkImages(allCreatedIds);
+      }
+
+      setImportProgress({
+        phase: "done",
+        completed: allCreatedIds.length,
+        total: records.length,
+        label: `Completed: ${allCreatedIds.length} product(s) imported.`,
+      });
+
+      setLastImportSummary({
+        importedCount: allCreatedIds.length,
+        errorCount: csvPreview.errorCount,
+        createdProductIds: allCreatedIds,
+        imageSummary,
+      });
+
+      showToast(
+        imageSummary
+          ? `Imported ${allCreatedIds.length} products and linked ${imageSummary.uploadedCount} photos.`
+          : `Imported ${allCreatedIds.length} products into showroom catalogue.`,
+        "success"
+      );
+
+      setCsvContent("");
+      setXlsxBase64(null);
+      setCsvFileName("");
+      setCsvPreview(null);
+      setBulkZipFile(null);
+      setBulkLooseImages([]);
+      setAvailableImageNames([]);
+      if (csvFileInputRef.current) csvFileInputRef.current.value = "";
+      if (bulkZipInputRef.current) bulkZipInputRef.current.value = "";
+      if (bulkImagesInputRef.current) bulkImagesInputRef.current.value = "";
+      await refreshProductsOnly();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Bulk import failed.", "error");
+    } finally {
+      setImportingCsv(false);
+    }
+  }
+
+  async function handleUploadImagesToExistingSkus() {
+    if (!activeShopId || (!bulkZipFile && bulkLooseImages.length === 0)) {
+      showToast("Select a .zip archive or product photos first.", "error");
       return;
     }
-    showToast(`Imported ${res.data.importedCount} products directly into showroom catalogue.`, "success");
-    setCsvContent("");
-    setCsvFileName("");
-    setCsvPreview(null);
-    if (csvFileInputRef.current) csvFileInputRef.current.value = "";
+    setUploadingBulkImagesOnly(true);
+    try {
+      const summary = await uploadSelectedBulkImages();
+      if (summary) {
+        setLastImportSummary({
+          importedCount: 0,
+          errorCount: summary.skippedInvalidCount,
+          createdProductIds: [],
+          imageSummary: summary,
+        });
+        showToast(
+          `Matched & uploaded ${summary.uploadedCount} photo(s) across ${summary.linkedProductsCount} showroom product(s).`,
+          summary.uploadedCount > 0 ? "success" : "info"
+        );
+        setBulkZipFile(null);
+        setBulkLooseImages([]);
+        setAvailableImageNames([]);
+        if (bulkZipInputRef.current) bulkZipInputRef.current.value = "";
+        if (bulkImagesInputRef.current) bulkImagesInputRef.current.value = "";
+        await refreshProductsOnly();
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Photo matching failed.", "error");
+    } finally {
+      setUploadingBulkImagesOnly(false);
+    }
+  }
+
+  async function handlePublishImportedDrafts(productIds: string[]) {
+    if (!activeShopId || productIds.length === 0) return;
+    setPublishingImportedDrafts(true);
+    let publishedTotal = 0;
+    let failedTotal = 0;
+    let firstFailure = "";
+
+    const CHUNK = 50;
+    for (let i = 0; i < productIds.length; i += CHUNK) {
+      const slice = productIds.slice(i, i + CHUNK);
+      const res = await bulkProductLifecycleAction(activeShopId, {
+        productIds: slice,
+        nextStatus: "active",
+        reason: "Bulk publish after seller confirmation of imported drafts",
+      });
+      if (res.success) {
+        publishedTotal += res.data.succeededIds.length;
+        failedTotal += res.data.failedItems.length;
+        if (!firstFailure && res.data.failedItems[0]?.message) {
+          firstFailure = res.data.failedItems[0].message;
+        }
+      } else {
+        failedTotal += slice.length;
+        if (!firstFailure) firstFailure = res.error.message;
+      }
+    }
+
+    setPublishingImportedDrafts(false);
+    if (failedTotal > 0) {
+      showToast(
+        `Published ${publishedTotal} product(s); ${failedTotal} require review or missing gate (${firstFailure}).`,
+        "info"
+      );
+    } else {
+      showToast(`Published ${publishedTotal} imported product(s) live.`, "success");
+    }
     await refreshProductsOnly();
   }
 
@@ -3058,6 +3314,49 @@ export default function SellerDashboardView({
               />
             </div>
 
+            {/* Module 1: Clear Separation Between Authorised Seller Account & Showroom Storefront */}
+            <div
+              className="panel"
+              style={{
+                marginBottom: 20,
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                gap: 0,
+              }}
+            >
+              <div style={{ padding: "16px 18px", borderRight: "1px solid var(--line)" }}>
+                <span className="hero-eyebrow" style={{ marginBottom: 6 }}>
+                  Authorised Seller Account
+                </span>
+                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{user.displayName}</div>
+                <div style={{ fontSize: 12.5, color: "var(--muted)", display: "grid", gap: 3 }}>
+                  <span>Login Email: {user.email || "—"}</span>
+                  <span>Phone: {user.phone || shop?.contactPhone || "Add via Team / Profile"}</span>
+                  <span>
+                    Role: <strong>{shop?.actorMembershipRole || activeMembership?.role || "member"}</strong>{" "}
+                    · Account Status:{" "}
+                    <StatusBadge status={user.accountStatus || "active"} />
+                  </span>
+                </div>
+              </div>
+              <div style={{ padding: "16px 18px" }}>
+                <span className="hero-eyebrow" style={{ marginBottom: 6 }}>
+                  Public Showroom Storefront
+                </span>
+                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>
+                  {shop?.displayName || activeMembership?.shop.displayName || "Showroom"}
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--muted)", display: "grid", gap: 3 }}>
+                  <span>Owner / Representative: {shop?.ownerRepName || user.displayName}</span>
+                  <span>Location: {[shop?.address, shop?.locality].filter(Boolean).join(", ") || "—"}</span>
+                  <span>
+                    Verification: <StatusBadge status={shop?.verificationStatus || "not_submitted"} />{" "}
+                    · Storefront: <StatusBadge status={shop?.sellingStatus || "pending"} />
+                  </span>
+                </div>
+              </div>
+            </div>
+
             {/* Active Benchmark Reference Rates for Jeweller Calculation */}
             {goldRates && (
               <div className="panel" style={{ marginBottom: 20 }}>
@@ -3840,19 +4139,33 @@ export default function SellerDashboardView({
           </div>
         )}
 
-        {/* SECTION 3: BULK CSV IMPORT & EXPORT */}
+        {/* SECTION 3: BULK CATALOGUE ONBOARDING (CSV / XLSX + ZIP PHOTO MATCHING + BATCH PUBLISH) */}
         {effectiveSection === "bulk_import" && (
           <div style={{ display: "grid", gap: 20 }}>
             <div className="panel" style={{ marginBottom: 0 }}>
               <div className="panel-head">
                 <div>
-                  <h2>Bulk CSV Catalogue Import</h2>
-                  <p>Upload or paste CSV rows, preview row-level validation, and commit valid items into PostgreSQL.</p>
+                  <h2>Bulk Product &amp; Photo Onboarding</h2>
+                  <p>
+                    Upload CSV or Excel (.xlsx) sheets alongside a ZIP archive of SKU photos (e.g.{" "}
+                    <code>DJ001_1.jpg</code>), preview row &amp; image validation, and import in safe batches.
+                  </p>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" className="button button--light button--sm" onClick={handleDownloadCsvTemplate}>
-                    <Download size={13} /> Download Template
-                  </button>
+                  <a
+                    href="/api/seller/bulk-import/template?format=xlsx"
+                    className="button button--gold button--sm"
+                    download="aurivon_catalogue_import_template.xlsx"
+                  >
+                    <Download size={13} /> Excel Template (.xlsx)
+                  </a>
+                  <a
+                    href="/api/seller/bulk-import/template?format=csv"
+                    className="button button--light button--sm"
+                    download="aurivon_catalogue_import_template.csv"
+                  >
+                    <Download size={13} /> CSV Template (.csv)
+                  </a>
                   <button
                     type="button"
                     className="button button--light button--sm"
@@ -3865,52 +4178,186 @@ export default function SellerDashboardView({
 
               <div className="panel-body" style={{ display: "grid", gap: 16 }}>
                 <div className="inline-note">
-                  <strong>Recognized CSV headers:</strong>{" "}
+                  <strong>Supported Spreadsheet Columns:</strong>{" "}
                   <code>
-                    title, categorySlug (supports category, subcategory, or product type slug), sku, grossWeight,
-                    netWeight, status, stockMode (standard / made_to_order / custom_order / on_enquiry / unquantified),
-                    availabilityStatus, purity, metalType, metalColour, finish, hallmark, huid, stoneType, stoneDetails,
-                    settingType, stoneCertification, ringSize, occasion, designStyle, genderTarget, description
+                    SKU, Product Name, Category, Subcategory, Jewellery Material, Purity / Karat, Gross Weight, Net Weight,
+                    Stone Type, Description, Price, Pricing Mode (manual_fixed / dynamic_metal / quote_only), Stock Quantity,
+                    Availability, Purchase Mode (DIRECT_PURCHASE / QUOTATION_REQUIRED / both), Fulfilment Options,
+                    Customisation Availability (Yes/No), Product Image Filenames, Status
                   </code>
                   <div style={{ marginTop: 6, color: "var(--muted)" }}>
-                    <strong>Safety Boundary:</strong> CSV bulk import configures catalogue metadata and <code>stockMode</code>{" "}
-                    only — physical stock counts (<code>product_inventory</code>) are never mutated via CSV and must be
-                    recorded through the audited Inventory Ledger.
+                    <strong>Category-Aware &amp; Safe:</strong> Fashion/artificial pieces do not require purity or weight.
+                    Photos upload to private showroom storage matched by exact filename or SKU prefix (e.g.{" "}
+                    <code>DJ001_1.jpg</code> &rarr; primary photo, <code>DJ001_2.jpg</code> &rarr; gallery).
                   </div>
                 </div>
 
-                <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                  <input
-                    ref={csvFileInputRef}
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={handleCsvFileSelected}
-                    disabled={!canImportCatalogue}
-                  />
-                  {csvFileName && <span className="badge badge--gold">Loaded: {csvFileName}</span>}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                    gap: 14,
+                  }}
+                >
+                  <div
+                    style={{
+                      border: "1px solid var(--line)",
+                      borderRadius: "var(--radius)",
+                      padding: 12,
+                      background: "var(--paper-2)",
+                      display: "grid",
+                      gap: 8,
+                    }}
+                  >
+                    <strong style={{ fontSize: 12.5 }}>1. Product Spreadsheet (.csv or .xlsx)</strong>
+                    <input
+                      ref={csvFileInputRef}
+                      type="file"
+                      accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      onChange={handleCsvFileSelected}
+                      disabled={!canImportCatalogue || importingCsv}
+                    />
+                    {csvFileName && <span className="badge badge--gold">Loaded: {csvFileName}</span>}
+                  </div>
+
+                  <div
+                    style={{
+                      border: "1px solid var(--line)",
+                      borderRadius: "var(--radius)",
+                      padding: 12,
+                      background: "var(--paper-2)",
+                      display: "grid",
+                      gap: 8,
+                    }}
+                  >
+                    <strong style={{ fontSize: 12.5 }}>2. Product Photos ZIP (.zip — optional)</strong>
+                    <input
+                      ref={bulkZipInputRef}
+                      type="file"
+                      accept=".zip,application/zip"
+                      onChange={handleBulkZipSelected}
+                      disabled={!canImportCatalogue || importingCsv || uploadingBulkImagesOnly}
+                    />
+                    {bulkZipFile && (
+                      <span className="badge badge--gold">
+                        ZIP: {bulkZipFile.name} ({availableImageNames.length} image files detected)
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      border: "1px solid var(--line)",
+                      borderRadius: "var(--radius)",
+                      padding: 12,
+                      background: "var(--paper-2)",
+                      display: "grid",
+                      gap: 8,
+                    }}
+                  >
+                    <strong style={{ fontSize: 12.5 }}>Or Select Multiple Image Files</strong>
+                    <input
+                      ref={bulkImagesInputRef}
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleBulkLooseImagesSelected}
+                      disabled={!canImportCatalogue || importingCsv || uploadingBulkImagesOnly}
+                    />
+                    {bulkLooseImages.length > 0 && (
+                      <span className="badge badge--info">{bulkLooseImages.length} photo(s) selected</span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="form-field">
-                  <label htmlFor="csv-textarea">CSV Content</label>
-                  <textarea
-                    id="csv-textarea"
-                    rows={7}
-                    placeholder="Paste CSV rows here or choose a .csv file above..."
-                    value={csvContent}
+                {!xlsxBase64 && (
+                  <div className="form-field">
+                    <label htmlFor="csv-textarea">Or Paste CSV Rows Directly</label>
+                    <textarea
+                      id="csv-textarea"
+                      rows={6}
+                      placeholder="Paste CSV rows here or choose a .csv / .xlsx file above..."
+                      value={csvContent}
+                      onChange={(e) => {
+                        setCsvContent(e.target.value);
+                        setCsvPreview(null);
+                      }}
+                      disabled={!canImportCatalogue || importingCsv}
+                      style={{ fontFamily: "monospace", fontSize: 12 }}
+                    />
+                  </div>
+                )}
+
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={forceImportAsDraft}
                     onChange={(e) => {
-                      setCsvContent(e.target.value);
+                      setForceImportAsDraft(e.target.checked);
                       setCsvPreview(null);
                     }}
-                    disabled={!canImportCatalogue}
-                    style={{ fontFamily: "monospace", fontSize: 12 }}
+                    disabled={importingCsv}
                   />
-                </div>
+                  Import all valid products as Drafts first for review before publishing
+                </label>
+
+                {importProgress && (
+                  <div
+                    style={{
+                      border: "1px solid var(--line)",
+                      borderRadius: "var(--radius)",
+                      padding: 12,
+                      background: "var(--paper-2)",
+                      display: "grid",
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, fontWeight: 700 }}>
+                      <span>{importProgress.label}</span>
+                      <span>
+                        {importProgress.total > 0
+                          ? `${Math.min(100, Math.round((importProgress.completed / importProgress.total) * 100))}%`
+                          : "100%"}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        height: 8,
+                        borderRadius: 999,
+                        background: "var(--line)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: "100%",
+                          width: `${
+                            importProgress.total > 0
+                              ? Math.min(100, Math.round((importProgress.completed / importProgress.total) * 100))
+                              : 100
+                          }%`,
+                          background: "var(--gold)",
+                          transition: "width 0.2s ease",
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="button button--light"
-                    disabled={!canImportCatalogue || validatingCsv || !csvContent.trim()}
+                    disabled={!canImportCatalogue || validatingCsv || importingCsv || (!csvContent.trim() && !xlsxBase64)}
                     onClick={() => void handleValidateCsv()}
                   >
                     <Check size={14} /> {validatingCsv ? "Validating..." : "Validate & Preview Rows"}
@@ -3923,12 +4370,81 @@ export default function SellerDashboardView({
                   >
                     <Upload size={14} />{" "}
                     {importingCsv
-                      ? "Importing..."
-                      : `Commit ${csvPreview?.validCount ?? 0} Valid Product${csvPreview?.validCount === 1 ? "" : "s"}`}
+                      ? "Importing Batches..."
+                      : `Confirm & Import ${csvPreview?.validCount ?? 0} Product${csvPreview?.validCount === 1 ? "" : "s"}`}
                   </button>
+                  {(bulkZipFile || bulkLooseImages.length > 0) && !csvPreview && (
+                    <button
+                      type="button"
+                      className="button button--light"
+                      disabled={!canImportCatalogue || uploadingBulkImagesOnly || importingCsv}
+                      onClick={() => void handleUploadImagesToExistingSkus()}
+                    >
+                      <ImagePlus size={14} />{" "}
+                      {uploadingBulkImagesOnly ? "Matching & Uploading..." : "Match & Upload Photos to Existing SKUs"}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
+
+            {lastImportSummary && (
+              <div className="panel" style={{ marginBottom: 0 }}>
+                <div className="panel-head">
+                  <div>
+                    <h2>Import Summary &amp; Photo Match Report</h2>
+                    <p>
+                      Products created: <strong>{lastImportSummary.importedCount}</strong> · Rows skipped:{" "}
+                      <strong>{lastImportSummary.errorCount}</strong>
+                      {lastImportSummary.imageSummary
+                        ? ` · Photos uploaded: ${lastImportSummary.imageSummary.uploadedCount} across ${lastImportSummary.imageSummary.linkedProductsCount} product(s)`
+                        : ""}
+                    </p>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {lastImportSummary.createdProductIds.length > 0 && canUpdateCatalogue && (
+                      <button
+                        type="button"
+                        className="button button--gold button--sm"
+                        disabled={publishingImportedDrafts}
+                        onClick={() => void handlePublishImportedDrafts(lastImportSummary.createdProductIds)}
+                      >
+                        <Power size={13} />{" "}
+                        {publishingImportedDrafts
+                          ? "Publishing..."
+                          : `Bulk Publish ${lastImportSummary.createdProductIds.length} Drafts`}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button button--light button--sm"
+                      onClick={() => setSection("products")}
+                    >
+                      Review in Catalogue
+                    </button>
+                  </div>
+                </div>
+                {lastImportSummary.imageSummary && (
+                  <div className="panel-body" style={{ display: "grid", gap: 8, fontSize: 12.5 }}>
+                    {lastImportSummary.imageSummary.unmatchedFilenames.length > 0 && (
+                      <div className="inline-note">
+                        <strong>Unmatched image filenames ({lastImportSummary.imageSummary.unmatchedFilenames.length}):</strong>{" "}
+                        {lastImportSummary.imageSummary.unmatchedFilenames.slice(0, 15).join(", ")}
+                      </div>
+                    )}
+                    {lastImportSummary.imageSummary.invalidFiles.length > 0 && (
+                      <div className="inline-note" style={{ borderColor: "var(--red)", color: "var(--red)" }}>
+                        <strong>Rejected files ({lastImportSummary.imageSummary.invalidFiles.length}):</strong>{" "}
+                        {lastImportSummary.imageSummary.invalidFiles
+                          .slice(0, 10)
+                          .map((f) => `${f.filename} (${f.reason})`)
+                          .join("; ")}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {csvPreview && (
               <div className="panel" style={{ marginBottom: 0 }}>
@@ -3936,13 +4452,37 @@ export default function SellerDashboardView({
                   <div>
                     <h2>Import Validation Preview</h2>
                     <p>
-                      Total rows: {csvPreview.totalRows} · Valid: {csvPreview.validCount} · Issues:{" "}
-                      {csvPreview.errorCount}
+                      Detected: <strong>{csvPreview.totalRows}</strong> · Valid:{" "}
+                      <strong style={{ color: "var(--green)" }}>{csvPreview.validCount}</strong> · Errors:{" "}
+                      <strong style={{ color: csvPreview.errorCount > 0 ? "var(--red)" : undefined }}>
+                        {csvPreview.errorCount}
+                      </strong>{" "}
+                      · Duplicate SKUs: <strong>{csvPreview.duplicateSkuCount}</strong> · Missing Required:{" "}
+                      <strong>{csvPreview.missingRequiredCount}</strong> · Invalid Price/Weight:{" "}
+                      <strong>{csvPreview.invalidPriceWeightCount}</strong>
+                      {availableImageNames.length > 0 && (
+                        <>
+                          {" "}
+                          · Matched Photos: <strong>{csvPreview.matchedImagesCount}</strong> · Missing Photos:{" "}
+                          <strong>{csvPreview.missingImagesCount}</strong>
+                        </>
+                      )}
                     </p>
                   </div>
-                  <span className={`badge ${csvPreview.isAllValid ? "badge--success" : "badge--warning"}`}>
-                    {csvPreview.isAllValid ? "All Rows Valid" : `${csvPreview.errorCount} Validation Issue(s)`}
-                  </span>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    {csvPreview.failedRows.length > 0 && (
+                      <button
+                        type="button"
+                        className="button button--danger button--sm"
+                        onClick={handleDownloadFailedRowsCsv}
+                      >
+                        <Download size={13} /> Download Failed Rows ({csvPreview.failedRows.length})
+                      </button>
+                    )}
+                    <span className={`badge ${csvPreview.isAllValid ? "badge--success" : "badge--warning"}`}>
+                      {csvPreview.isAllValid ? "All Rows Valid" : `${csvPreview.errorCount} Validation Issue(s)`}
+                    </span>
+                  </div>
                 </div>
 
                 {csvPreview.rowErrors.length > 0 && (
@@ -3950,7 +4490,8 @@ export default function SellerDashboardView({
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>CSV Row #</th>
+                          <th>Row #</th>
+                          <th>SKU</th>
                           <th>Field</th>
                           <th>Error Detail</th>
                         </tr>
@@ -3959,6 +4500,9 @@ export default function SellerDashboardView({
                         {csvPreview.rowErrors.map((err, i) => (
                           <tr key={`${err.rowIndex}-${err.field}-${i}`}>
                             <td>Row {err.rowIndex}</td>
+                            <td>
+                              <code>{err.sku || "—"}</code>
+                            </td>
                             <td>
                               <code>{err.field}</code>
                             </td>
@@ -3976,24 +4520,39 @@ export default function SellerDashboardView({
                       <thead>
                         <tr>
                           <th>Row #</th>
-                          <th>Title</th>
-                          <th>Gross Weight</th>
-                          <th>Status</th>
-                          <th>Availability</th>
+                          <th>SKU</th>
+                          <th>Product Name</th>
+                          <th>Material &amp; Price</th>
+                          <th>Purchase Mode</th>
+                          <th>Images</th>
+                          <th>Import Status</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {csvPreview.stagedRecords.map((rec) => (
+                        {csvPreview.stagedRecords.slice(0, 100).map((rec) => (
                           <tr key={rec.previewId}>
                             <td>Row {rec.rowIndex}</td>
                             <td>
+                              <code>{rec.sku || "—"}</code>
+                            </td>
+                            <td>
                               <strong>{rec.title}</strong>
                             </td>
-                            <td>{rec.grossWeight ? `${rec.grossWeight}g` : "—"}</td>
                             <td>
-                              <StatusBadge status={rec.status} />
+                              {rec.price ? formatInrAmount(rec.price) : rec.pricingMode === "dynamic_metal" ? "Dynamic Rate" : "Quote / Unpriced"}
+                              {rec.grossWeight ? ` · ${rec.grossWeight}g` : ""}
                             </td>
-                            <td>{formatAvailabilityLabel(rec.availabilityStatus)}</td>
+                            <td>{rec.purchaseMode || "smart default"}</td>
+                            <td>
+                              {rec.matchedImageFilenames && rec.matchedImageFilenames.length > 0
+                                ? `${rec.matchedImageFilenames.length} matched`
+                                : rec.imageFilenames && rec.imageFilenames.length > 0
+                                  ? `0/${rec.imageFilenames.length} missing`
+                                  : "No photos"}
+                            </td>
+                            <td>
+                              <StatusBadge status={forceImportAsDraft ? "draft" : rec.status} />
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -5120,7 +5679,7 @@ export default function SellerDashboardView({
             </div>
 
             <div className="panel-body">
-              {/* System-Controlled Status & Preserved Slug Notice (Decision 17 Open) */}
+              {/* System-Controlled Status, Account vs Storefront Identity & Preserved Slug */}
               {shop && (
                 <div
                   style={{
@@ -5129,24 +5688,41 @@ export default function SellerDashboardView({
                     borderRadius: "var(--radius)",
                     padding: "12px 14px",
                     marginBottom: 18,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: 10,
+                    display: "grid",
+                    gap: 8,
                     fontSize: 12,
                   }}
                 >
-                  <div>
-                    <strong>Public Storefront URL Slug:</strong>{" "}
-                    <code>/shops/{shop.slug}</code>
-                    <span style={{ color: "var(--muted)", marginLeft: 8 }}>
-                      (Fixed during profile edits; verification &amp; selling states are system-governed)
-                    </span>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <strong>Public Storefront URL Slug:</strong>{" "}
+                      <code>/shops/{shop.slug}</code>
+                      <span style={{ color: "var(--muted)", marginLeft: 8 }}>
+                        (Fixed during profile edits; verification &amp; selling states are system-governed)
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <StatusBadge status={shop.verificationStatus} />
+                      <StatusBadge status={`selling: ${shop.sellingStatus}`} />
+                    </div>
                   </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    <StatusBadge status={shop.verificationStatus} />
-                    <StatusBadge status={`selling: ${shop.sellingStatus}`} />
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap", color: "var(--muted)" }}>
+                    <span>
+                      Owner / Rep: <strong style={{ color: "var(--ink)" }}>{shop.ownerRepName || user.displayName}</strong>
+                    </span>
+                    <span>
+                      Your Account: <strong style={{ color: "var(--ink)" }}>{user.email || user.displayName}</strong>{" "}
+                      ({shop.actorMembershipRole || activeMembership?.role || "member"} · Account:{" "}
+                      {user.accountStatus || "active"})
+                    </span>
                   </div>
                 </div>
               )}

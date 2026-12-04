@@ -12,7 +12,10 @@ import {
   getProductPathId,
   getProductPrimaryImage,
 } from "@/lib/catalogue/formatters";
-import { resolveProductPurchasePolicy } from "@/lib/catalogue/purchasing";
+import {
+  isProductCustomisationAvailable,
+  resolveProductPurchasePolicy,
+} from "@/lib/catalogue/purchasing";
 import { JewelleryImage } from "@/components/ui/jewellery-image";
 
 interface ProductCardProps {
@@ -31,8 +34,14 @@ export function ProductCard({
   const isCompared = compareIds.includes(product.id);
   const productHref = `/product/${getProductPathId(product)}`;
   const purityLabel = getProductAttribute(product, "purity");
+  const metalLabel = getProductAttribute(product, "metalType");
   const cardPrice = formatCardPriceInfo(product.pricingSummary);
   const purchasePolicy = resolveProductPurchasePolicy(product);
+  const isCustomisable = isProductCustomisationAvailable(product);
+  const weightOrMaterialText =
+    product.grossWeight || product.netWeight
+      ? formatWeightGrams(product.grossWeight, product.netWeight)
+      : metalLabel || product.pricingSummary?.purityDisplayLabel || "Ready Finish";
   const primaryImageAlt =
     product.images?.find((img) => img.isPrimary)?.altText ||
     product.images?.[0]?.altText ||
@@ -89,26 +98,28 @@ export function ProductCard({
         </Link>
 
         <div className="product-meta-specs">
-          {formatWeightGrams(product.grossWeight, product.netWeight)} ·{" "}
+          {weightOrMaterialText} ·{" "}
           {product.taxonomy?.displayPath || product.category?.name || "Fine Jewellery"}
           {product.pricingSummary?.metalFinishNote
             ? ` · ${product.pricingSummary.metalFinishNote}`
             : ""}
-          {purchasePolicy.canDirectBuy && (
+          {(purchasePolicy.canDirectBuy || purchasePolicy.supportsDelivery || isCustomisable) && (
             <div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              <span
-                style={{
-                  fontSize: 9.5,
-                  fontWeight: 700,
-                  color: "#065f46",
-                  background: "#ecfdf5",
-                  border: "1px solid #a7f3d0",
-                  padding: "1px 6px",
-                  borderRadius: 4,
-                }}
-              >
-                Ready to Buy
-              </span>
+              {purchasePolicy.canDirectBuy && (
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    color: "#065f46",
+                    background: "#ecfdf5",
+                    border: "1px solid #a7f3d0",
+                    padding: "1px 6px",
+                    borderRadius: 4,
+                  }}
+                >
+                  Buy Now Eligible
+                </span>
+              )}
               {purchasePolicy.supportsDelivery && (
                 <span
                   style={{
@@ -120,7 +131,21 @@ export function ProductCard({
                     gap: 3,
                   }}
                 >
-                  <Truck size={10} /> Delivery Available
+                  <Truck size={10} /> Delivery
+                </span>
+              )}
+              {isCustomisable && (
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 600,
+                    color: "var(--muted)",
+                    border: "1px solid var(--line)",
+                    padding: "1px 5px",
+                    borderRadius: 4,
+                  }}
+                >
+                  Customisable
                 </span>
               )}
             </div>
@@ -149,10 +174,10 @@ export function ProductCard({
                 type="button"
                 className="button button--light button--sm"
                 onClick={() => addToCart(product.id, 1)}
-                title="Add to shopping bag"
-                aria-label={`Add ${product.title} to bag`}
+                title="Add to Cart"
+                aria-label={`Add ${product.title} to Cart`}
               >
-                <ShoppingBag size={12} /> <span>Add</span>
+                <ShoppingBag size={12} /> <span>Add to Cart</span>
               </button>
               <Link
                 href={`/checkout?productId=${product.id}&qty=1`}
@@ -160,14 +185,23 @@ export function ProductCard({
               >
                 Buy Now <ArrowRight size={12} />
               </Link>
-              {purchasePolicy.canRequestQuotation && onEnquire && (
-                <button
-                  type="button"
-                  className="button button--quiet button--sm product-quote-btn"
-                  onClick={() => onEnquire(product)}
-                >
-                  Quote
-                </button>
+              {purchasePolicy.canRequestQuotation && (
+                onEnquire ? (
+                  <button
+                    type="button"
+                    className="button button--quiet button--sm product-quote-btn"
+                    onClick={() => onEnquire(product)}
+                  >
+                    Request Quotation
+                  </button>
+                ) : (
+                  <Link
+                    href={productHref}
+                    className="button button--quiet button--sm product-quote-btn"
+                  >
+                    Request Quotation
+                  </Link>
+                )
               )}
             </div>
           ) : purchasePolicy.primaryAction === "unavailable" ? (
@@ -180,12 +214,12 @@ export function ProductCard({
             <div className="product-card-actions">
               <button
                 type="button"
-                className="button button--light button--sm"
+                className="button button--gold button--sm"
                 onClick={() => onEnquire(product)}
               >
-                Request Quote
+                Request Quotation
               </button>
-              <Link href={productHref} className="button button--gold button--sm">
+              <Link href={productHref} className="button button--light button--sm">
                 View <ArrowRight size={12} />
               </Link>
             </div>

@@ -248,6 +248,7 @@ export const ALLOWED_ADMIN_SETTING_KEYS = [
   "platform.info",
   "catalogue.inventory_policy",
   "onboarding.kyc_policy",
+  "homepage.merchandising",
 ] as const;
 
 export const updateAdminSettingSchema = z.object({

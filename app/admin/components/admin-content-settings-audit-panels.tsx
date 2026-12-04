@@ -899,7 +899,11 @@ export function AdminPlatformSettingsPanel({ onToast, onMutated }: PanelCallback
   const [savingMaint, setSavingMaint] = useState(false);
 
   const [settingModal, setSettingModal] = useState<{
-    key: "platform.info" | "catalogue.inventory_policy" | "onboarding.kyc_policy";
+    key:
+      | "platform.info"
+      | "catalogue.inventory_policy"
+      | "onboarding.kyc_policy"
+      | "homepage.merchandising";
     jsonText: string;
   } | null>(null);
   const [settingReason, setSettingReason] = useState("");
@@ -1125,7 +1129,8 @@ export function AdminPlatformSettingsPanel({ onToast, onMutated }: PanelCallback
                             key: s.key as
                               | "platform.info"
                               | "catalogue.inventory_policy"
-                              | "onboarding.kyc_policy",
+                              | "onboarding.kyc_policy"
+                              | "homepage.merchandising",
                             jsonText: JSON.stringify(s.value, null, 2),
                           });
                           setSettingReason("");
