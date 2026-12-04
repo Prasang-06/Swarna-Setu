@@ -16,21 +16,21 @@ export function ErrorState({
 }: ErrorStateProps) {
   return (
     <div
-      className={`flex flex-col items-center justify-center p-8 text-center min-h-[260px] border border-rose-200 rounded-lg bg-rose-50/50 ${className}`}
+      className={`aurivon-error-state ${className}`}
       role="alert"
     >
-      <div className="h-12 w-12 rounded-full bg-rose-100 flex items-center justify-center mb-3">
-        <AlertCircle className="h-6 w-6 text-rose-600" aria-hidden="true" />
+      <div className="aurivon-error-icon">
+        <AlertCircle size={22} aria-hidden="true" />
       </div>
-      <h3 className="text-sm font-semibold text-rose-900">{title}</h3>
-      <p className="text-xs text-rose-700 mt-1 max-w-sm">{message}</p>
+      <h3>{title}</h3>
+      <p>{message}</p>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
-          className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 border border-rose-300 text-xs font-medium rounded-md shadow-sm text-rose-800 bg-white hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-rose-500 transition-colors"
+          className="button button--light button--sm"
         >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <RefreshCw size={13} aria-hidden="true" />
           <span>Try again</span>
         </button>
       )}

@@ -584,6 +584,7 @@ export async function getGoogleOAuthRedirectUrlAction(
       origin ||
       process.env.APP_URL ||
       process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.NEXT_PUBLIC_SITE_URL ||
       "http://localhost:3000";
 
     const callbackUrl = new URL("/auth/callback", baseOrigin);
@@ -775,6 +776,7 @@ export async function requestPasswordRecoveryAction(
       origin ||
       process.env.APP_URL ||
       process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.NEXT_PUBLIC_SITE_URL ||
       "http://localhost:3000";
 
     const redirectUrl = new URL("/auth/callback", baseOrigin);

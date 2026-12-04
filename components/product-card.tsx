@@ -57,8 +57,7 @@ export function ProductCard({
 
         <button
           type="button"
-          className={`favorite-toggle-btn ${isCompared ? "is-saved" : ""}`}
-          style={{ right: 46 }}
+          className={`favorite-toggle-btn product-compare-btn ${isCompared ? "is-saved" : ""}`}
           onClick={() => toggleCompare(product.id)}
           aria-label={`Compare ${product.title}`}
           title={isCompared ? "In comparison matrix" : "Compare specifications"}
@@ -128,7 +127,7 @@ export function ProductCard({
           )}
         </div>
 
-        <div className="product-card-foot" style={{ flexWrap: "wrap" }}>
+        <div className="product-card-foot">
           <div className="product-price-block">
             <div
               className="product-price-val"
@@ -145,7 +144,7 @@ export function ProductCard({
           </div>
 
           {purchasePolicy.canDirectBuy ? (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <div className="product-card-actions">
               <button
                 type="button"
                 className="button button--light button--sm"
@@ -153,7 +152,7 @@ export function ProductCard({
                 title="Add to shopping bag"
                 aria-label={`Add ${product.title} to bag`}
               >
-                <ShoppingBag size={12} /> Add
+                <ShoppingBag size={12} /> <span>Add</span>
               </button>
               <Link
                 href={`/checkout?productId=${product.id}&qty=1`}
@@ -164,7 +163,7 @@ export function ProductCard({
               {purchasePolicy.canRequestQuotation && onEnquire && (
                 <button
                   type="button"
-                  className="button button--quiet button--sm"
+                  className="button button--quiet button--sm product-quote-btn"
                   onClick={() => onEnquire(product)}
                 >
                   Quote
@@ -172,13 +171,13 @@ export function ProductCard({
               )}
             </div>
           ) : purchasePolicy.primaryAction === "unavailable" ? (
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div className="product-card-actions">
               <Link href={productHref} className="button button--light button--sm">
                 {purchasePolicy.directBuyDisabledReason || "Unavailable"}
               </Link>
             </div>
           ) : onEnquire ? (
-            <div style={{ display: "flex", gap: 6 }}>
+            <div className="product-card-actions">
               <button
                 type="button"
                 className="button button--light button--sm"
@@ -191,9 +190,11 @@ export function ProductCard({
               </Link>
             </div>
           ) : (
-            <Link href={productHref} className="button button--gold button--sm">
-              {ctaLabel === "View Piece" ? "Request Quotation" : ctaLabel}
-            </Link>
+            <div className="product-card-actions">
+              <Link href={productHref} className="button button--gold button--sm">
+                {ctaLabel === "View Piece" ? "Request Quotation" : ctaLabel}
+              </Link>
+            </div>
           )}
         </div>
       </div>

@@ -59,7 +59,7 @@ export const CATEGORY_PRESENTATION_METADATA: Record<string, CollectionPresentati
     seoDescription:
       "Explore traditional Vati and contemporary mangalsutra designs crafted by verified Nagpur jewellery houses on AURIVON.",
     heroImg:
-      "https://images.unsplash.com/photo-1611591475871-34a946dfbfa2?auto=format&fit=crop&w=1400&q=80",
+      "https://images.unsplash.com/photo-1611591437281-460bfbe1220a?auto=format&fit=crop&w=1400&q=80",
   },
   pendants: {
     title: "Pendants & Medallions",

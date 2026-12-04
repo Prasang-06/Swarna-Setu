@@ -18,8 +18,45 @@ import {
   validateAdminAccess,
 } from "@/lib/auth/guards";
 
+function classifyCallbackDbError(err: unknown): {
+  reason: "config_missing" | "db_config_missing" | "db_unreachable" | "db_migration_missing" | "db_sync";
+  prismaCode: string | null;
+} {
+  if (normalizeSupabaseConfigError(err)) {
+    return { reason: "config_missing", prismaCode: null };
+  }
+  const errObj = (err && typeof err === "object" ? err : {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  const prismaCode = typeof errObj.code === "string" ? errObj.code : null;
+  const msg = typeof errObj.message === "string" ? errObj.message : "";
+
+  if (/Environment variable not found:\s*DATABASE_URL/i.test(msg)) {
+    return { reason: "db_config_missing", prismaCode };
+  }
+  if (
+    prismaCode === "P1000" ||
+    prismaCode === "P1001" ||
+    prismaCode === "P1017" ||
+    /can't reach database server|econnrefused|enotfound|etimedout|prepared statement/i.test(msg)
+  ) {
+    return { reason: "db_unreachable", prismaCode };
+  }
+  if (
+    prismaCode === "P2021" ||
+    prismaCode === "P2022" ||
+    /relation .* does not exist|column .* does not exist/i.test(msg)
+  ) {
+    return { reason: "db_migration_missing", prismaCode };
+  }
+  return { reason: "db_sync", prismaCode };
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
+  const isHttps = requestUrl.protocol === "https:";
+  const requestOrigin = requestUrl.origin;
   const code = requestUrl.searchParams.get("code");
   const flowType = requestUrl.searchParams.get("type");
   const oauthError = requestUrl.searchParams.get("error");
@@ -33,7 +70,19 @@ export async function GET(request: Request) {
     cookieStore = null;
   }
 
+  let incomingCookieNames: string[] = [];
+  try {
+    incomingCookieNames =
+      cookieStore?.getAll?.()?.map((c: any) => String(c?.name ?? "")) ?? [];
+  } catch {
+    incomingCookieNames = [];
+  }
+  const hasPkceVerifierCookie = incomingCookieNames.some(
+    (name) => name.startsWith("sb-") && name.includes("code-verifier")
+  );
+
   const cookiePortal = cookieStore?.get?.("aurivon_oauth_portal")?.value;
+  const hasPortalIntentCookie = Boolean(cookiePortal);
   const cookieReturnUrl = cookieStore?.get?.("aurivon_oauth_return_url")?.value;
   const returnUrl = requestUrl.searchParams.get("returnUrl") || cookieReturnUrl || null;
   const inferredPortal = returnUrl?.startsWith("/admin")
@@ -58,8 +107,8 @@ export async function GET(request: Request) {
   ): NextResponse {
     const res = NextResponse.redirect(new URL(destinationUrl, request.url));
     // Always clear one-shot OAuth portal-intent cookies after callback completes
-    res.cookies.set("aurivon_oauth_portal", "", { maxAge: 0, path: "/" });
-    res.cookies.set("aurivon_oauth_return_url", "", { maxAge: 0, path: "/" });
+    res.cookies.set("aurivon_oauth_portal", "", { maxAge: 0, path: "/", ...(isHttps ? { secure: true } : {}) });
+    res.cookies.set("aurivon_oauth_return_url", "", { maxAge: 0, path: "/", ...(isHttps ? { secure: true } : {}) });
 
     if (options.purgeSessionCookies) {
       const namesToPurge = new Set<string>();
@@ -85,14 +134,23 @@ export async function GET(request: Request) {
 
     // Explicitly attach all session cookies set during exchangeCodeForSession
     cookiesToSetLater.forEach(({ name, value, options: cookieOpts }) => {
-      res.cookies.set(name, value, cookieOpts);
+      res.cookies.set(name, value, { path: "/", ...(cookieOpts || {}) });
     });
-    // Ensure existing Supabase auth cookies in cookieStore are carried forward
+    // Ensure existing non-verifier Supabase auth cookies in cookieStore are carried forward safely
     if (cookieStore?.getAll) {
       try {
         cookieStore.getAll().forEach((c: any) => {
-          if (c.name.startsWith("sb-") && !cookiesToSetLater.some((k) => k.name === c.name)) {
-            res.cookies.set(c.name, c.value);
+          if (
+            typeof c?.name === "string" &&
+            c.name.startsWith("sb-") &&
+            !c.name.includes("code-verifier") &&
+            !cookiesToSetLater.some((k) => k.name === c.name)
+          ) {
+            res.cookies.set(c.name, c.value, {
+              path: "/",
+              sameSite: "lax",
+              ...(isHttps ? { secure: true } : {}),
+            });
           }
         });
       } catch {
@@ -105,9 +163,11 @@ export async function GET(request: Request) {
   // 1. Handle user cancellation or provider rejection
   if (oauthError) {
     logger.warn("Google OAuth callback returned provider error", {
+      stage: "provider_error",
       error: oauthError,
       description: oauthErrorDescription,
       portal,
+      requestOrigin,
     });
     const errorParam = oauthError === "access_denied" ? "oauth_cancelled" : "oauth_failed";
     const redirectUrl = new URL(loginBase, request.url);
@@ -121,7 +181,13 @@ export async function GET(request: Request) {
 
   // 2. Validate authorization code presence
   if (!code) {
-    logger.warn("Google OAuth callback invoked without authorization code", { portal });
+    logger.warn("Google OAuth callback invoked without authorization code", {
+      stage: "missing_code",
+      portal,
+      requestOrigin,
+      pkceVerifierPresent: hasPkceVerifierCookie,
+      portalIntentPresent: hasPortalIntentCookie,
+    });
     const redirectUrl = new URL(loginBase, request.url);
     redirectUrl.searchParams.set("error", "oauth_missing_code");
     return buildRedirect(redirectUrl);
@@ -136,11 +202,29 @@ export async function GET(request: Request) {
     const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
 
     if (exchangeError || !data?.user) {
-      logger.error("Failed to exchange OAuth code for session", exchangeError, { portal });
+      const exErrObj = (exchangeError && typeof exchangeError === "object" ? exchangeError : {}) as {
+        code?: unknown;
+        status?: unknown;
+        message?: unknown;
+      };
+      const exMsg = typeof exErrObj.message === "string" ? exErrObj.message : "";
+      const isMissingVerifier =
+        !hasPkceVerifierCookie || /code verifier|non-empty/i.test(exMsg);
+      const failureReason = isMissingVerifier ? "pkce_verifier_missing" : "code_exchange";
+
+      logger.error("Failed to exchange OAuth code for session", exchangeError, {
+        stage: failureReason,
+        portal,
+        requestOrigin,
+        pkceVerifierPresent: hasPkceVerifierCookie,
+        portalIntentPresent: hasPortalIntentCookie,
+        exchangeErrorCode: typeof exErrObj.code === "string" ? exErrObj.code : null,
+        exchangeErrorStatus: typeof exErrObj.status === "number" ? exErrObj.status : null,
+      });
       const redirectUrl = new URL(loginBase, request.url);
       redirectUrl.searchParams.set("error", "oauth_failed");
-      redirectUrl.searchParams.set("reason", "code_exchange");
-      return buildRedirect(redirectUrl);
+      redirectUrl.searchParams.set("reason", failureReason);
+      return buildRedirect(redirectUrl, { purgeSessionCookies: true });
     }
 
     const authUser = data.user;
@@ -204,10 +288,16 @@ export async function GET(request: Request) {
         authUser.phone
       );
     } catch (dbErr: unknown) {
-      logger.error("Database profile sync failed during Google OAuth callback", dbErr, { portal });
+      const dbDiag = classifyCallbackDbError(dbErr);
+      logger.error("Database profile sync failed during Google OAuth callback", dbErr, {
+        stage: dbDiag.reason,
+        portal,
+        requestOrigin,
+        prismaCode: dbDiag.prismaCode,
+      });
       const redirectUrl = new URL(loginBase, request.url);
       redirectUrl.searchParams.set("error", "oauth_failed");
-      redirectUrl.searchParams.set("reason", "db_sync");
+      redirectUrl.searchParams.set("reason", dbDiag.reason);
       return buildRedirect(redirectUrl, { purgeSessionCookies: true });
     }
 
@@ -294,13 +384,19 @@ export async function GET(request: Request) {
     const destination = sanitizeReturnUrl(returnUrl, "/customer/account");
     return buildRedirect(destination);
   } catch (err: unknown) {
-    logger.error("Unhandled error in Google OAuth callback", err, { portal });
+    const isConfig = Boolean(normalizeSupabaseConfigError(err));
+    logger.error("Unhandled error in Google OAuth callback", err, {
+      stage: isConfig ? "config_missing" : "code_exchange",
+      portal,
+      requestOrigin,
+      pkceVerifierPresent: hasPkceVerifierCookie,
+    });
     const redirectUrl = new URL(loginBase, request.url);
     redirectUrl.searchParams.set("error", "oauth_failed");
     redirectUrl.searchParams.set(
       "reason",
-      normalizeSupabaseConfigError(err) ? "config_missing" : "code_exchange"
+      isConfig ? "config_missing" : "code_exchange"
     );
-    return buildRedirect(redirectUrl);
+    return buildRedirect(redirectUrl, { purgeSessionCookies: true });
   }
 }

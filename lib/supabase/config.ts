@@ -24,11 +24,19 @@ export function normalizeSupabaseConfigError(err: unknown): string | null {
 
 export const OAUTH_FAILURE_REASON_MESSAGES: Record<string, string> = {
   provider_error:
-    "Google or Supabase Auth rejected the OAuth callback. Verify Supabase Auth Google provider credentials and Authorized Redirect URI (https://<project-ref>.supabase.co/auth/v1/callback).",
+    "Google or Supabase Auth rejected the OAuth callback. Verify the Supabase Auth Google provider credentials and Authorized Redirect URI (https://<project-ref>.supabase.co/auth/v1/callback).",
+  pkce_verifier_missing:
+    "Your browser sign-in verification cookie was missing when returning from Google (often caused by domain switching between www/apex/preview URLs or blocked cookies). Ensure your live domain/auth/callback is configured and try again.",
   code_exchange:
-    "Could not verify the Google sign-in code. Ensure your live domain/auth/callback is added to Supabase Authentication -> URL Configuration -> Redirect URLs and retry from your canonical domain.",
+    "Could not exchange the Google authorization code for a session. Ensure your live domain/auth/callback is listed in Supabase Authentication -> URL Configuration -> Redirect URLs and try again.",
+  db_config_missing:
+    "Google verified your identity, but this deployment is missing DATABASE_URL. Configure Vercel DATABASE_URL (Supabase pooler) and redeploy.",
+  db_unreachable:
+    "Google verified your identity, but the application could not connect to PostgreSQL. Verify Vercel DATABASE_URL (Supavisor port 6543 with SSL) and network settings.",
+  db_migration_missing:
+    "Google verified your identity, but database tables required for profiles/roles are missing or out of date. Apply Prisma/SQL migrations to your hosted database.",
   db_sync:
-    "Google authenticated your account, but syncing your profile with the database failed. Check Vercel DATABASE_URL (Supavisor pooler port 6543) and verify all SQL migrations are applied to your Cloud database.",
+    "Google authenticated your account, but syncing your profile with the database failed. Check Vercel DATABASE_URL and database schema status.",
   config_missing: SUPABASE_CONFIG_FRIENDLY_MESSAGE,
 };
 

@@ -152,6 +152,12 @@ describe("AURIVON — Pre-Launch Readiness, SEO, Security, Theme & Analytics Sui
       expect(wwwRes.status).toBe(308);
       expect(wwwRes.headers.get("location")).toBe("https://aurivon.in/search?q=rings");
 
+      const wwwCallbackReq = new NextRequest("https://www.aurivon.in/auth/callback?code=sample", {
+        headers: { host: "www.aurivon.in", "x-forwarded-proto": "https" },
+      });
+      const wwwCallbackRes = await middleware(wwwCallbackReq);
+      expect(wwwCallbackRes.status).toBe(200);
+
       const localReq = new NextRequest("http://localhost:3000/category/gold", {
         headers: { host: "localhost:3000" },
       });

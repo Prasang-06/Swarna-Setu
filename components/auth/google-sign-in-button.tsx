@@ -53,15 +53,16 @@ export function GoogleSignInButton({
           ? window.location.origin
           : process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-      // Bind requested portal & optional returnUrl in short-lived SameSite cookies and pass
-      // exact origin/auth/callback URL (without query params) so strict OAuth allowlists
-      // (e.g. Supabase GOTRUE_URI_ALLOW_LIST) never strip portal intent or fall back to site_url.
+      // Bind requested portal & optional returnUrl in short-lived SameSite cookies (Secure on HTTPS)
+      // and pass exact origin/auth/callback URL (without query params) so strict OAuth allowlists
+      // (e.g. Supabase Redirect URLs) never strip portal intent or fall back to Site URL.
       if (typeof document !== "undefined") {
-        document.cookie = `aurivon_oauth_portal=${encodeURIComponent(portal)}; Max-Age=600; Path=/; SameSite=Lax`;
-        if (returnUrl) {
-          document.cookie = `aurivon_oauth_return_url=${encodeURIComponent(returnUrl)}; Max-Age=600; Path=/; SameSite=Lax`;
+        const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+        document.cookie = `aurivon_oauth_portal=${encodeURIComponent(portal)}; Max-Age=600; Path=/; SameSite=Lax${secureAttr}`;
+        if (returnUrl && returnUrl.startsWith("/") && !returnUrl.startsWith("//")) {
+          document.cookie = `aurivon_oauth_return_url=${encodeURIComponent(returnUrl)}; Max-Age=600; Path=/; SameSite=Lax${secureAttr}`;
         } else {
-          document.cookie = "aurivon_oauth_return_url=; Max-Age=0; Path=/; SameSite=Lax";
+          document.cookie = `aurivon_oauth_return_url=; Max-Age=0; Path=/; SameSite=Lax${secureAttr}`;
         }
       }
 

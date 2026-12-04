@@ -47,7 +47,8 @@ export function normalizeSiteUrl(rawUrl?: string | null): string {
 export function getSiteUrl(
   rawEnv: Record<string, string | undefined> = process.env
 ): string {
-  const configured = rawEnv.APP_URL || rawEnv.NEXT_PUBLIC_APP_URL;
+  const configured =
+    rawEnv.APP_URL || rawEnv.NEXT_PUBLIC_APP_URL || rawEnv.NEXT_PUBLIC_SITE_URL;
   if (configured && configured.trim()) {
     return normalizeSiteUrl(configured);
   }

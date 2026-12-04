@@ -138,7 +138,8 @@ export async function middleware(request: NextRequest) {
     }
 
     const isWwwVariant = hostname === `www.${canonicalHost}`;
-    if (effectiveProto !== "https" || isWwwVariant) {
+    const isAuthCallback = request.nextUrl.pathname.startsWith("/auth/callback");
+    if (effectiveProto !== "https" || (isWwwVariant && !isAuthCallback)) {
       const targetUrl = request.nextUrl.clone();
       targetUrl.protocol = "https:";
       targetUrl.hostname = canonicalHost;

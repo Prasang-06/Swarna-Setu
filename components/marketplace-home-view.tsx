@@ -851,12 +851,13 @@ export default function MarketplaceHomeView({
                 </div>
               </div>
 
-              <div className="custom-banner-art">
-                <img
+              <div className="custom-banner-art" style={{ position: "relative" }}>
+                <JewelleryImage
                   src="https://images.unsplash.com/photo-1617038220319-276d3cfab638?auto=format&fit=crop&w=1100&q=80"
                   alt="Fine Indian bridal craftsmanship"
-                  loading="lazy"
-                  decoding="async"
+                  fill
+                  priority
+                  sizes="(max-width: 820px) 100vw, 520px"
                 />
               </div>
             </div>

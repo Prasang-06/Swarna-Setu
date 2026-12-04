@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { DemoStoreProvider } from "@/components/demo-store";
 import { SiteHeader } from "@/components/site-header";
+import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { ConsentGoogleAnalytics } from "@/components/analytics/consent-google-analytics";
 import { AnalyticsTracker } from "@/components/analytics/analytics-tracker";
 import { CookieConsentBanner } from "@/components/legal/cookie-consent";
@@ -38,6 +39,7 @@ export const viewport: Viewport = {
   ],
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export function generateMetadata(): Metadata {
@@ -66,6 +68,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           <AnalyticsTracker />
           <SiteHeader />
           {children}
+          <MobileBottomNav />
           <CookieConsentBanner />
         </DemoStoreProvider>
       </body>

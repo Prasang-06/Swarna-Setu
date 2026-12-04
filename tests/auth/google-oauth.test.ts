@@ -578,4 +578,76 @@ describe("AURIVON — Google OAuth Sign-In Integration Suite", () => {
     expect(inDb?.displayName).toBe("Updated Patron Name");
     expect(inDb?.phone).toBe("9876500001");
   });
+
+  // ---------------------------------------------------------------------------
+  // 11. STAGE DIAGNOSTICS & COOKIE SAFETY REGRESSIONS
+  // ---------------------------------------------------------------------------
+  it("classifies missing PKCE verifier cookie separately from generic code exchange failures", async () => {
+    mockRequestCookies.clear();
+    mockRequestCookies.set("aurivon_oauth_portal", "seller");
+    mockExchangeCodeForSession.mockResolvedValueOnce({
+      data: { user: null },
+      error: new Error("invalid request: both auth code and code verifier should be non-empty"),
+    });
+
+    const req = new Request("http://localhost:3000/auth/callback?code=auth_code_no_verifier");
+    const response = await handleOAuthCallback(req);
+
+    expect(response.status).toBe(307);
+    const location = response.headers.get("location") || "";
+    expect(location).toContain("/seller/login");
+    expect(location).toContain("error=oauth_failed");
+    expect(location).toContain("reason=pkce_verifier_missing");
+    mockRequestCookies.clear();
+  });
+
+  it("classifies code exchange failures as reason=code_exchange when PKCE verifier cookie exists and purges stale sb-* cookies", async () => {
+    mockRequestCookies.clear();
+    mockRequestCookies.set("aurivon_oauth_portal", "seller");
+    mockRequestCookies.set("sb-kvydt-auth-token-code-verifier", "verifier_secret_value");
+    mockExchangeCodeForSession.mockResolvedValueOnce({
+      data: { user: null },
+      error: new Error("Token expired or invalid"),
+    });
+
+    const req = new Request("http://localhost:3000/auth/callback?code=bad_code_with_verifier");
+    const response = await handleOAuthCallback(req);
+
+    expect(response.status).toBe(307);
+    const location = response.headers.get("location") || "";
+    expect(location).toContain("/seller/login");
+    expect(location).toContain("error=oauth_failed");
+    expect(location).toContain("reason=code_exchange");
+
+    const setCookies = response.headers.getSetCookie();
+    const verifierCleared = setCookies.find((c) => c.startsWith("sb-kvydt-auth-token-code-verifier="));
+    expect(verifierCleared).toBeTruthy();
+    expect(verifierCleared).toContain("Max-Age=0");
+    mockRequestCookies.clear();
+  });
+
+  it("does not forward stale -code-verifier cookies onto authenticated post-login redirect responses", async () => {
+    mockRequestCookies.clear();
+    mockRequestCookies.set("sb-kvydt-auth-token-code-verifier", "verifier_secret_value");
+    mockExchangeCodeForSession.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: sellerOwnerId,
+          email: `oauth-seller-${runId}@aurivon.test`,
+        },
+      },
+      error: null,
+    });
+
+    const req = new Request("http://localhost:3000/auth/callback?code=valid_seller_code&portal=seller");
+    const response = await handleOAuthCallback(req);
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("http://localhost:3000/seller/dashboard");
+
+    const setCookies = response.headers.getSetCookie();
+    expect(setCookies.some((c) => c.startsWith("sb-127-auth-token.0=chunk0"))).toBe(true);
+    expect(setCookies.some((c) => c.includes("sb-kvydt-auth-token-code-verifier=verifier_secret_value"))).toBe(false);
+    mockRequestCookies.clear();
+  });
 });

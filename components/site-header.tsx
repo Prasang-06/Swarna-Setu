@@ -28,6 +28,7 @@ import { WorkspaceSwitcher } from "@/components/auth/workspace-switcher";
 import { useDemoStore } from "./demo-store";
 import { CartDrawer } from "./cart-drawer";
 import { SavedDrawer } from "./saved-drawer";
+import { JewelleryImage } from "./ui/jewellery-image";
 import { getSessionSummaryAction, signOutAction, type SessionSummary } from "@/actions/auth";
 import { getSearchSuggestionsAction } from "@/actions/discovery";
 import { getTaxonomyTreeAction } from "@/actions/taxonomy";
@@ -69,7 +70,9 @@ export function SiteHeader() {
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [taxonomyRoots, setTaxonomyRoots] = useState<TaxonomyTreeRootNode[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [signInMenuOpen, setSignInMenuOpen] = useState(false);
+  const [announcementIdx, setAnnouncementIdx] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -77,8 +80,22 @@ export function SiteHeader() {
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
 
   const searchRef = useRef<HTMLFormElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const signInMenuRef = useRef<HTMLDivElement>(null);
   const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setAnnouncementIdx((prev) => (prev + 1) % 3);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (mobileSearchOpen) {
+      window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
+    }
+  }, [mobileSearchOpen]);
 
   useEffect(() => {
     let active = true;
@@ -223,6 +240,7 @@ export function SiteHeader() {
     const q = searchQuery.trim();
     setSearchFocused(false);
     setMenuOpen(false);
+    setMobileSearchOpen(false);
     if (!q) {
       router.push("/search");
       return;
@@ -263,6 +281,133 @@ export function SiteHeader() {
     ? (session.displayName || session.email?.split("@")[0] || "Account").split(" ")[0]
     : null;
 
+  const closeSearchMenus = () => {
+    setSearchFocused(false);
+    setMobileSearchOpen(false);
+    setSearchQuery("");
+  };
+
+  const renderSearchDropdown = () => {
+    if (!cleanQ) return null;
+    return (
+      <div className="search-dropdown-menu" role="listbox">
+        {suggestionsLoading && !hasAnySuggestion ? (
+          <div className="search-dropdown-empty">
+            <span>Searching verified Nagpur catalogue...</span>
+          </div>
+        ) : hasAnySuggestion ? (
+          <>
+            {suggestions.categories.length > 0 && (
+              <div className="search-dropdown-section">
+                <div className="search-dropdown-header">Matching Categories</div>
+                <div className="search-cat-chips">
+                  {suggestions.categories.map((cat) => (
+                    <Link
+                      key={cat.id}
+                      href={`/category/${cat.slug}`}
+                      className="facet-pill-btn"
+                      onClick={closeSearchMenus}
+                    >
+                      <Tag size={10} style={{ marginRight: 4, verticalAlign: "middle" }} />
+                      {cat.name}
+                      {typeof cat.productCount === "number" ? ` (${cat.productCount})` : ""}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {suggestions.products.length > 0 && (
+              <div className="search-dropdown-section">
+                <div className="search-dropdown-header">Jewellery Matches</div>
+                {suggestions.products.map((prod) => {
+                  const purity = getProductAttribute(prod, "purity");
+                  return (
+                    <Link
+                      key={prod.id}
+                      href={`/product/${getProductPathId(prod)}`}
+                      className="search-dropdown-item"
+                      onClick={closeSearchMenus}
+                    >
+                      <JewelleryImage
+                        src={getProductPrimaryImage(prod)}
+                        alt={prod.title}
+                        width={40}
+                        height={40}
+                        sizes="40px"
+                        className="search-item-img"
+                      />
+                      <div className="search-item-details">
+                        <span className="search-item-name">{prod.title}</span>
+                        <span className="search-item-meta">
+                          {purity ? `${purity} · ` : ""}
+                          {formatWeightGrams(prod.grossWeight, prod.netWeight)} ·{" "}
+                          {prod.shop?.displayName || "Verified Showroom"}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+
+            {suggestions.shops.length > 0 && (
+              <div className="search-dropdown-section">
+                <div className="search-dropdown-header">Verified Showrooms</div>
+                {suggestions.shops.map((s) => (
+                  <Link
+                    key={s.id}
+                    href={`/shops/${s.slug}`}
+                    className="search-dropdown-item search-dropdown-shop"
+                    onClick={closeSearchMenus}
+                  >
+                    <span className="search-shop-avatar">
+                      {getShopMonogram(s.displayName)}
+                    </span>
+                    <div className="search-item-details">
+                      <span className="search-item-name">{s.displayName}</span>
+                      <span className="search-item-meta">
+                        {s.locality || "Nagpur"} · {s.productCount ?? 0} active listings
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            <div className="search-dropdown-footer">
+              <Link
+                href={`/search?q=${encodeURIComponent(cleanQ)}`}
+                onClick={() => {
+                  setSearchFocused(false);
+                  setMobileSearchOpen(false);
+                }}
+                className="search-view-all"
+              >
+                View all matching pieces ({suggestions.totalMatchingProducts})
+                <ArrowRight size={12} />
+              </Link>
+            </div>
+          </>
+        ) : (
+          <div className="search-dropdown-empty">
+            <span>No pieces found matching &ldquo;{cleanQ}&rdquo;</span>
+            <small>
+              Try searching for &ldquo;Saaj&rdquo;, &ldquo;Mangalsutra&rdquo;,
+              &ldquo;Diamond&rdquo; or a Nagpur showroom
+            </small>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const mobileAnnouncements = [
+    "Verified Nagpur Jewellery Showrooms",
+    "Direct Buy & Showroom Quotations",
+    "Verified Inspection & Secure Delivery",
+  ];
+
   return (
     <>
       <a className="skip-link" href="#main-content">
@@ -270,7 +415,7 @@ export function SiteHeader() {
       </a>
 
       <div className="announcement-strip">
-        <div className="container-wide announcement-inner">
+        <div className="container-wide announcement-inner announcement-desktop">
           <div className="announcement-badges">
             <span className="announcement-badge">
               <ShieldCheck size={12} /> Verified Nagpur Jewellery Showrooms
@@ -284,6 +429,15 @@ export function SiteHeader() {
             <MapPin size={11} /> Nagpur Pilot Marketplace
           </div>
         </div>
+        <div className="container-wide announcement-mobile" aria-live="polite">
+          <span className="announcement-badge announcement-mobile-msg">
+            <ShieldCheck size={12} aria-hidden="true" />
+            <span>{mobileAnnouncements[announcementIdx]}</span>
+          </span>
+          <span className="announcement-location">
+            <MapPin size={11} aria-hidden="true" /> Nagpur
+          </span>
+        </div>
       </div>
 
       <header className="site-header">
@@ -292,7 +446,10 @@ export function SiteHeader() {
             className="brand"
             href="/"
             aria-label="AURIVON home"
-            onClick={() => setMenuOpen(false)}
+            onClick={() => {
+              setMenuOpen(false);
+              setMobileSearchOpen(false);
+            }}
           >
             <span className="brand-mark">
               <Gem size={20} strokeWidth={1.5} />
@@ -342,129 +499,32 @@ export function SiteHeader() {
               )}
             </div>
 
-            {searchFocused && cleanQ && (
-              <div className="search-dropdown-menu" role="listbox">
-                {suggestionsLoading && !hasAnySuggestion ? (
-                  <div className="search-dropdown-empty">
-                    <span>Searching verified Nagpur catalogue...</span>
-                  </div>
-                ) : hasAnySuggestion ? (
-                  <>
-                    {suggestions.categories.length > 0 && (
-                      <div className="search-dropdown-section">
-                        <div className="search-dropdown-header">Matching Categories</div>
-                        <div className="search-cat-chips">
-                          {suggestions.categories.map((cat) => (
-                            <Link
-                              key={cat.id}
-                              href={`/category/${cat.slug}`}
-                              className="facet-pill-btn"
-                              onClick={() => {
-                                setSearchFocused(false);
-                                setSearchQuery("");
-                              }}
-                            >
-                              <Tag size={10} style={{ marginRight: 4, verticalAlign: "middle" }} />
-                              {cat.name}
-                              {typeof cat.productCount === "number"
-                                ? ` (${cat.productCount})`
-                                : ""}
-                            </Link>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {suggestions.products.length > 0 && (
-                      <div className="search-dropdown-section">
-                        <div className="search-dropdown-header">Jewellery Matches</div>
-                        {suggestions.products.map((prod) => {
-                          const purity = getProductAttribute(prod, "purity");
-                          return (
-                            <Link
-                              key={prod.id}
-                              href={`/product/${getProductPathId(prod)}`}
-                              className="search-dropdown-item"
-                              onClick={() => {
-                                setSearchFocused(false);
-                                setSearchQuery("");
-                              }}
-                            >
-                              <img
-                                src={getProductPrimaryImage(prod)}
-                                alt={prod.title}
-                                className="search-item-img"
-                              />
-                              <div className="search-item-details">
-                                <span className="search-item-name">{prod.title}</span>
-                                <span className="search-item-meta">
-                                  {purity ? `${purity} · ` : ""}
-                                  {formatWeightGrams(prod.grossWeight, prod.netWeight)} ·{" "}
-                                  {prod.shop?.displayName || "Verified Showroom"}
-                                </span>
-                              </div>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {suggestions.shops.length > 0 && (
-                      <div className="search-dropdown-section">
-                        <div className="search-dropdown-header">Verified Showrooms</div>
-                        {suggestions.shops.map((s) => (
-                          <Link
-                            key={s.id}
-                            href={`/shops/${s.slug}`}
-                            className="search-dropdown-item search-dropdown-shop"
-                            onClick={() => {
-                              setSearchFocused(false);
-                              setSearchQuery("");
-                            }}
-                          >
-                            <span className="search-shop-avatar">
-                              {getShopMonogram(s.displayName)}
-                            </span>
-                            <div className="search-item-details">
-                              <span className="search-item-name">{s.displayName}</span>
-                              <span className="search-item-meta">
-                                {s.locality || "Nagpur"} · {s.productCount ?? 0} active listings
-                              </span>
-                            </div>
-                          </Link>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="search-dropdown-footer">
-                      <Link
-                        href={`/search?q=${encodeURIComponent(cleanQ)}`}
-                        onClick={() => setSearchFocused(false)}
-                        className="search-view-all"
-                      >
-                        View all matching pieces ({suggestions.totalMatchingProducts})
-                        <ArrowRight size={12} />
-                      </Link>
-                    </div>
-                  </>
-                ) : (
-                  <div className="search-dropdown-empty">
-                    <span>No pieces found matching &ldquo;{cleanQ}&rdquo;</span>
-                    <small>
-                      Try searching for &ldquo;Saaj&rdquo;, &ldquo;Mangalsutra&rdquo;,
-                      &ldquo;Diamond&rdquo; or a Nagpur showroom
-                    </small>
-                  </div>
-                )}
-              </div>
-            )}
+            {searchFocused && renderSearchDropdown()}
           </form>
 
           <div className="header-actions">
             <button
               type="button"
-              className="header-action-btn"
-              onClick={() => setCartDrawerOpen(true)}
+              className={`header-action-btn mobile-search-toggle ${mobileSearchOpen ? "is-active" : ""}`}
+              onClick={() => {
+                setMobileSearchOpen((prev) => !prev);
+                setMenuOpen(false);
+              }}
+              aria-label={mobileSearchOpen ? "Close search" : "Search jewellery"}
+              aria-expanded={mobileSearchOpen}
+              title="Search"
+            >
+              {mobileSearchOpen ? <X size={18} /> : <Search size={18} />}
+            </button>
+
+            <button
+              type="button"
+              className="header-action-btn mobile-keep-action"
+              onClick={() => {
+                setMenuOpen(false);
+                setMobileSearchOpen(false);
+                setCartDrawerOpen(true);
+              }}
               aria-label={`Open shopping bag (${cartCount})`}
               title="Shopping bag"
             >
@@ -477,7 +537,7 @@ export function SiteHeader() {
 
             <button
               type="button"
-              className="header-action-btn wishlist-btn"
+              className="header-action-btn wishlist-btn desktop-only-action"
               onClick={() => setSavedDrawerOpen(true)}
               aria-label={`View saved items (${favorites.length})`}
               title="Saved wishlist"
@@ -491,7 +551,7 @@ export function SiteHeader() {
 
             <Link
               href="/compare"
-              className="header-action-btn"
+              className="header-action-btn desktop-only-action"
               title="Compare jewellery specifications"
               aria-label={`Compare items (${compareIds.length})`}
             >
@@ -504,7 +564,7 @@ export function SiteHeader() {
 
             <Link
               href="/customer/bookings"
-              className="header-action-btn"
+              className="header-action-btn desktop-only-action"
               title="Track your showroom enquiries"
             >
               <MessageSquareText size={18} />
@@ -512,11 +572,34 @@ export function SiteHeader() {
             </Link>
 
             {session?.authenticated && (
-              <NotificationBell portalHref={accountHref} />
+              <span className="desktop-only-action" style={{ display: "inline-flex" }}>
+                <NotificationBell portalHref={accountHref} />
+              </span>
             )}
 
+            <Link
+              href={session?.authenticated ? accountHref : "/login"}
+              className="header-action-btn mobile-account-action"
+              title={
+                session?.authenticated
+                  ? `Signed in as ${session.displayName || session.email}`
+                  : "Sign in to AURIVON"
+              }
+              aria-label={session?.authenticated ? `My Account (${firstName})` : "Sign in"}
+              onClick={() => {
+                setMenuOpen(false);
+                setMobileSearchOpen(false);
+              }}
+            >
+              {session?.authenticated ? (
+                <UserCheck size={18} color="var(--gold-dark)" />
+              ) : (
+                <User size={18} />
+              )}
+            </Link>
+
             {session?.authenticated ? (
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <div className="desktop-only-action" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Link
                   href={accountHref}
                   className="header-action-btn"
@@ -535,7 +618,7 @@ export function SiteHeader() {
                 )}
               </div>
             ) : (
-              <div className="header-signin-wrap" ref={signInMenuRef}>
+              <div className="header-signin-wrap desktop-only-action" ref={signInMenuRef}>
                 <button
                   type="button"
                   className="button button--quiet button--sm"
@@ -590,12 +673,17 @@ export function SiteHeader() {
               </div>
             )}
 
-            <ThemeToggle />
+            <span className="desktop-only-action" style={{ display: "inline-flex" }}>
+              <ThemeToggle />
+            </span>
 
             <button
               type="button"
               className="icon-button mobile-menu-button"
-              onClick={() => setMenuOpen(!menuOpen)}
+              onClick={() => {
+                setMenuOpen((prev) => !prev);
+                setMobileSearchOpen(false);
+              }}
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
             >
@@ -603,6 +691,46 @@ export function SiteHeader() {
             </button>
           </div>
         </div>
+
+        {mobileSearchOpen && (
+          <div className="mobile-search-panel">
+            <form onSubmit={handleSearchSubmit} className="container-wide">
+              <div className="search-field is-focused">
+                <button
+                  type="submit"
+                  className="search-icon-btn"
+                  aria-label="Search"
+                  title="Search jewellery and showrooms"
+                >
+                  <Search size={15} className="search-icon" />
+                </button>
+                <input
+                  ref={mobileSearchInputRef}
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Search 22K gold, diamonds, SKU or showrooms..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Search jewellery and showrooms"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="search-clear-btn"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSuggestions(EMPTY_SUGGESTIONS);
+                    }}
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              {renderSearchDropdown()}
+            </form>
+          </div>
+        )}
 
         <nav className="header-categories-nav" aria-label="Jewellery categories">
           <div className="container-wide categories-inner">
@@ -770,6 +898,24 @@ export function SiteHeader() {
               >
                 <Heart size={16} /> Open Saved Drawer ({favorites.length})
               </button>
+              <Link
+                href="/compare"
+                className="mobile-tool-link"
+                onClick={() => setMenuOpen(false)}
+              >
+                <Scale size={16} /> Compare Specifications ({compareIds.length})
+              </Link>
+              <Link
+                href="/custom-request"
+                className="mobile-tool-link"
+                onClick={() => setMenuOpen(false)}
+              >
+                <Sparkles size={16} /> Custom Jewellery Studio
+              </Link>
+              <div className="mobile-tool-link" style={{ justifyContent: "space-between", paddingTop: 10 }}>
+                <span>Appearance Theme</span>
+                <ThemeToggle />
+              </div>
             </div>
           </div>
         )}
