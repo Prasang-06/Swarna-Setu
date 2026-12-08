@@ -112,9 +112,8 @@ export function CookieConsentBanner() {
                 <strong>Privacy &amp; Cookie Preferences</strong>
               </div>
               <p>
-                AURIVON uses <strong>strictly essential</strong> cookies for authentication security,
-                bag state, and theme preferences. Optional analytics and marketing attribution cookies
-                are disabled by default and load only if you choose to enable them. Review our{" "}
+                AURIVON uses <strong>essential</strong> cookies for sign-in, bag state, and security.
+                Optional analytics and marketing cookies remain disabled unless you accept.{" "}
                 <Link href="/legal/privacy">Privacy Policy</Link>.
               </p>
             </div>

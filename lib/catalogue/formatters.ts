@@ -58,10 +58,10 @@ export function formatCardPriceInfo(pricingSummary?: PublicPriceSummaryDTO | nul
 }
 
 export const PLACEHOLDER_JEWELLERY_IMAGE =
-  "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=900&q=80";
+  "/images/fallbacks/jewellery-default.jpg";
 
 export const PLACEHOLDER_SHOP_COVER =
-  "https://images.unsplash.com/photo-1617038220319-276d3cfab638?auto=format&fit=crop&w=1200&q=80";
+  "/images/fallbacks/showroom-default.jpg";
 
 export const SESSION_UPDATED_EVENT = "swarnasetu-session-updated";
 

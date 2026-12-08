@@ -239,34 +239,59 @@ export async function GET(request: Request) {
       (metadata.picture as string) ||
       null;
 
-    // 4. Ensure public.profiles record exists (Atomic profile synchronization with Google metadata)
+    // 4. Ensure public.profiles record exists without overwriting verified profile fields
+    // or bypassing suspended/inactive account restrictions.
     let profile;
     let session;
     try {
-      profile = await db.profile.upsert({
+      const existingProfile = await db.profile.findUnique({
         where: { id: authUser.id },
-        update: {
-          ...(userEmail ? { email: userEmail } : {}),
-          ...(googleAvatar ? { avatarPath: googleAvatar } : {}),
-        },
-        create: {
-          id: authUser.id,
-          email: userEmail,
-          displayName: googleName,
-          avatarPath: googleAvatar,
-          accountStatus: "active",
-        },
       });
 
-      // Enrich placeholder display name if Google metadata provides a richer name
-      if (googleName && (!profile.displayName || profile.displayName === userEmail?.split("@")[0])) {
-        profile = await db.profile.update({
+      if (existingProfile && existingProfile.accountStatus !== "active") {
+        logger.warn("Suspended account blocked at Google OAuth callback", {
+          userId: authUser.id,
+          accountStatus: existingProfile.accountStatus,
+        });
+        await supabase.auth.signOut();
+        const redirectUrl = new URL(loginBase, request.url);
+        redirectUrl.searchParams.set("error", "account_inactive");
+        return buildRedirect(redirectUrl, { purgeSessionCookies: true });
+      }
+
+      if (!existingProfile) {
+        profile = await db.profile.upsert({
           where: { id: authUser.id },
-          data: {
+          update: {},
+          create: {
+            id: authUser.id,
+            email: userEmail,
             displayName: googleName,
-            ...(googleAvatar && !profile.avatarPath ? { avatarPath: googleAvatar } : {}),
+            avatarPath: googleAvatar,
+            accountStatus: "active",
           },
         });
+      } else {
+        const shouldFillEmail = Boolean(userEmail && !existingProfile.email);
+        const shouldFillAvatar = Boolean(googleAvatar && !existingProfile.avatarPath);
+        const shouldFillName = Boolean(
+          googleName &&
+            (!existingProfile.displayName ||
+              existingProfile.displayName === userEmail?.split("@")[0])
+        );
+
+        if (shouldFillEmail || shouldFillAvatar || shouldFillName) {
+          profile = await db.profile.update({
+            where: { id: authUser.id },
+            data: {
+              ...(shouldFillEmail ? { email: userEmail } : {}),
+              ...(shouldFillAvatar ? { avatarPath: googleAvatar } : {}),
+              ...(shouldFillName ? { displayName: googleName } : {}),
+            },
+          });
+        } else {
+          profile = existingProfile;
+        }
       }
 
       // 5. Enforce account status (Suspension / Inactivity Check)

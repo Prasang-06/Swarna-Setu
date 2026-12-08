@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { WorkspaceSwitcher } from "@/components/auth/workspace-switcher";
 import { signOutAction, type PortalType } from "@/actions/auth";
@@ -75,6 +75,8 @@ import { SellerInventoryModal } from "./seller-inventory-modal";
 import { SellerOrdersPanel } from "./components/seller-orders-panel";
 import { SellerSubscriptionPanel } from "./components/seller-subscription-panel";
 import { SellerAnalyticsPanel } from "./components/seller-analytics-panel";
+import { getShopLowStockAlertsAction } from "@/actions/inventory";
+import type { LowStockAlertItem } from "@/lib/inventory/atomic";
 import {
   archiveProductAction,
   attachProductImageAction,
@@ -576,6 +578,22 @@ export default function SellerDashboardView({
   const [runningBulk, setRunningBulk] = useState(false);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
   const [inventoryProductId, setInventoryProductId] = useState<string | null>(null);
+  const [lowStockAlerts, setLowStockAlerts] = useState<LowStockAlertItem[]>([]);
+
+  useEffect(() => {
+    if (!activeShopId) return;
+    let active = true;
+    getShopLowStockAlertsAction(activeShopId)
+      .then((res) => {
+        if (active && res.success) {
+          setLowStockAlerts(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeShopId, productsTotal]);
 
   // Create / Edit product modal
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -3411,6 +3429,82 @@ export default function SellerDashboardView({
                 </div>
               </div>
             )}
+
+            {/* Module 15: Fashion-First Quick Operations & Low-Stock Alerts */}
+            <div className="panel" style={{ marginBottom: 20 }}>
+              <div className="panel-head">
+                <div>
+                  <h2>Fashion-First Storefront &amp; Inventory Alerts</h2>
+                  <p>Quick access to direct-buy product creation, hyperlocal same-day rules, and low-stock SKUs.</p>
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" className="button button--gold button--sm" onClick={openCreateProductModal}>
+                    <Plus size={13} /> Add Product
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--light button--sm"
+                    onClick={() => {
+                      setProductStockFilter("low_stock");
+                      setSection("products");
+                      void fetchShopProducts(activeShopId, { stockFilter: "low_stock", page: 1 });
+                    }}
+                  >
+                    <Boxes size={13} /> Inventory ({lowStockAlerts.length} Low)
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--light button--sm"
+                    onClick={() => setSection("orders")}
+                  >
+                    <ShoppingBag size={13} /> Delivery &amp; Orders
+                  </button>
+                </div>
+              </div>
+              {lowStockAlerts.length > 0 && (
+                <div className="panel-body">
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {lowStockAlerts.slice(0, 5).map((alert) => (
+                      <div
+                        key={alert.inventoryItemId}
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: "var(--radius)",
+                          border:
+                            alert.severity === "out_of_stock"
+                              ? "1px solid rgba(180,35,24,0.35)"
+                              : "1px solid rgba(179,135,56,0.45)",
+                          background:
+                            alert.severity === "out_of_stock" ? "#fef3f2" : "#fbf3df",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ fontSize: 12.5 }}>
+                          <strong>{alert.productTitle}</strong>
+                          {alert.variantTitle ? ` · ${alert.variantTitle}` : ""}
+                          {alert.sku ? ` (${alert.sku})` : ""}
+                          <span style={{ color: "var(--muted)", marginLeft: 8 }}>
+                            Available: <strong>{alert.quantityAvailable}</strong> (Threshold:{" "}
+                            {alert.lowStockThreshold})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="button button--light button--sm"
+                          onClick={() => setInventoryProductId(alert.productId)}
+                        >
+                          Restock SKU
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 20 }}>
               {/* Recent Enquiries Preview */}

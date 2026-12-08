@@ -14,11 +14,16 @@ export function createAdminClient() {
     throw new Error("[SECURITY VIOLATION] createAdminClient cannot be invoked in browser contexts.");
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321";
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl =
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim() ||
+    (process.env.NODE_ENV === "production" ? "" : "http://127.0.0.1:54321");
+  const serviceRoleKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.SUPABASE_SECRET_KEY?.trim();
 
-  if (!serviceRoleKey) {
-    throw new Error("[CONFIGURATION ERROR] SUPABASE_SERVICE_ROLE_KEY is required for admin client initialization.");
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error("[CONFIGURATION ERROR] SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for admin client initialization.");
   }
 
   return createClient(supabaseUrl, serviceRoleKey, {

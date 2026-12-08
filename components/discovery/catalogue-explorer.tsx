@@ -477,6 +477,40 @@ export function CatalogueExplorer({
             )}
           </div>
 
+          {/* Fashion-First Quick Discovery Filters */}
+          <div className="facet-group">
+            <span className="facet-group-label">Delivery &amp; Shopping Mode</span>
+            <div className="facet-pills-wrap">
+              <button
+                type="button"
+                className={`facet-pill-btn ${filterState.sameDayOnly ? "is-active" : ""}`}
+                onClick={() =>
+                  applyPatch({ sameDayOnly: filterState.sameDayOnly ? undefined : true, page: 1 })
+                }
+              >
+                Same-Day Delivery Eligible
+              </button>
+              <button
+                type="button"
+                className={`facet-pill-btn ${filterState.directBuyOnly ? "is-active" : ""}`}
+                onClick={() =>
+                  applyPatch({ directBuyOnly: filterState.directBuyOnly ? undefined : true, page: 1 })
+                }
+              >
+                Ready to Buy
+              </button>
+              <button
+                type="button"
+                className={`facet-pill-btn ${filterState.city === "Nagpur" ? "is-active" : ""}`}
+                onClick={() =>
+                  applyPatch({ city: filterState.city === "Nagpur" ? undefined : "Nagpur", page: 1 })
+                }
+              >
+                Nearby Nagpur Shops
+              </button>
+            </div>
+          </div>
+
           {mode !== "search" && (
             <form onSubmit={handleSearchFormSubmit} className="facet-group">
               <label htmlFor="explorer-keyword-input" className="facet-group-label">
@@ -859,6 +893,7 @@ export function CatalogueExplorer({
               >
                 {filterState.search && <option value="relevance">Best Match</option>}
                 <option value="newest">Newest Arrivals</option>
+                <option value="popularity">Popularity / Bestsellers</option>
                 <option value="price-asc">Estimated Price: Low to High</option>
                 <option value="price-desc">Estimated Price: High to Low</option>
                 <option value="weight-asc">Weight: Low to High</option>

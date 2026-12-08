@@ -11,8 +11,20 @@ import {
 import {
   adminOverrideShipmentStatusAction,
   listAdminShipmentsAction,
+  listDeliveryZonesAction,
+  listThirdPartyPartnerStatusesAction,
+  upsertDeliveryZoneAction,
 } from "@/actions/fulfilment";
-import type { ShipmentDTO } from "@/lib/fulfilment/types";
+import {
+  getAdminLowStockAlertsAction,
+  releaseExpiredOrderReservationsAction,
+} from "@/actions/inventory";
+import type {
+  DeliveryZoneDTO,
+  ShipmentDTO,
+  ThirdPartyPartnerStatusDTO,
+} from "@/lib/fulfilment/types";
+import type { LowStockAlertItem } from "@/lib/inventory/atomic";
 import { formatInrAmount, niceDate } from "@/lib/catalogue/formatters";
 
 export function AdminPaymentsRefundsPanel({
@@ -223,19 +235,72 @@ export function AdminShipmentsPanel({
   const [overrideReason, setOverrideReason] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [zones, setZones] = useState<DeliveryZoneDTO[]>([]);
+  const [partners, setPartners] = useState<ThirdPartyPartnerStatusDTO[]>([]);
+  const [lowStockAlerts, setLowStockAlerts] = useState<LowStockAlertItem[]>([]);
+  const [sweepingExpired, setSweepingExpired] = useState(false);
+
   const loadShipments = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const res = await listAdminShipmentsAction(
-      statusFilter === "all" ? undefined : { status: statusFilter }
-    );
+    const [res, zonesRes, partnersRes, stockRes] = await Promise.all([
+      listAdminShipmentsAction(
+        statusFilter === "all" ? undefined : { status: statusFilter }
+      ),
+      listDeliveryZonesAction(),
+      listThirdPartyPartnerStatusesAction(),
+      getAdminLowStockAlertsAction(),
+    ]);
     if (res.success) {
       setShipments(res.data);
     } else {
       setError(res.error.message);
     }
+    if (zonesRes.success) setZones(zonesRes.data);
+    if (partnersRes.success) setPartners(partnersRes.data);
+    if (stockRes.success) setLowStockAlerts(stockRes.data);
     setLoading(false);
   }, [statusFilter]);
+
+  async function handleToggleZoneSameDay(zone: DeliveryZoneDTO) {
+    setBusy(true);
+    const res = await upsertDeliveryZoneAction({
+      id: zone.id,
+      city: zone.city,
+      zoneName: zone.zoneName,
+      zoneCode: zone.zoneCode,
+      pincodes: zone.pincodes,
+      sameDaySupported: !zone.sameDaySupported,
+      isActive: zone.isActive,
+      maxRadiusKm: zone.maxRadiusKm,
+      notes: zone.notes,
+    });
+    setBusy(false);
+    if (res.success) {
+      onToast?.(
+        `Zone ${zone.zoneCode} same-day support ${res.data.sameDaySupported ? "enabled" : "disabled"}.`,
+        "success"
+      );
+      await loadShipments();
+    } else {
+      onToast?.(res.error.message, "error");
+    }
+  }
+
+  async function handleReleaseExpiredReservations() {
+    setSweepingExpired(true);
+    const res = await releaseExpiredOrderReservationsAction();
+    setSweepingExpired(false);
+    if (res.success) {
+      onToast?.(
+        `Released ${res.data.releasedOrderCount} expired unpaid checkout reservation(s).`,
+        "success"
+      );
+      await loadShipments();
+    } else {
+      onToast?.(res.error.message, "error");
+    }
+  }
 
   useEffect(() => {
     void loadShipments();
@@ -292,7 +357,17 @@ export function AdminShipmentsPanel({
               <option value="out_for_delivery">Out for Delivery</option>
               <option value="delivered">Delivered</option>
               <option value="delivery_attempt_failed">Attempt Failed</option>
+              <option value="undeliverable">Undeliverable</option>
+              <option value="returned_to_origin">Returned to Origin (RTO)</option>
             </select>
+            <button
+              type="button"
+              className="button button--light button--sm"
+              disabled={sweepingExpired}
+              onClick={() => void handleReleaseExpiredReservations()}
+            >
+              {sweepingExpired ? "Releasing..." : "Sweep Expired Reservations"}
+            </button>
             <button type="button" className="button button--light button--sm" onClick={() => void loadShipments()}>
               <RefreshCw size={13} /> Refresh
             </button>
@@ -406,6 +481,142 @@ export function AdminShipmentsPanel({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Module 15: Nagpur Delivery Zones, Third-Party Partner Readiness & Inventory Alerts */}
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Hyperlocal Delivery Zones (Nagpur &amp; City Rollout)</h2>
+            <p>Enable or pause same-day delivery eligibility per PIN-code zone only after courier &amp; seller verification.</p>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Zone Code</th>
+                <th>City &amp; Area</th>
+                <th>Serviceable PINs</th>
+                <th>Same-Day Status</th>
+                <th>Controls</th>
+              </tr>
+            </thead>
+            <tbody>
+              {zones.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: "center", padding: 18, color: "var(--muted)" }}>
+                    No delivery zones loaded yet. Apply Module 15 database migration or add zones via admin API.
+                  </td>
+                </tr>
+              ) : (
+                zones.map((z) => (
+                  <tr key={z.id}>
+                    <td><code>{z.zoneCode}</code></td>
+                    <td>
+                      <strong>{z.zoneName}</strong>
+                      <small style={{ display: "block", color: "var(--muted)" }}>{z.city}</small>
+                    </td>
+                    <td><small>{z.pincodes.join(", ")}</small></td>
+                    <td>
+                      <span className={`badge ${z.sameDaySupported ? "badge--success" : "badge--warning"}`}>
+                        {z.sameDaySupported ? "Same-Day Enabled" : "Standard Only"}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="button button--light button--sm"
+                        onClick={() => void handleToggleZoneSameDay(z)}
+                      >
+                        {z.sameDaySupported ? "Disable Same-Day" : "Enable Same-Day"}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Third-Party Delivery Partner Integrations</h2>
+            <p>Adapter readiness check — external partners stay fail-closed until live API credentials are configured.</p>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Partner</th>
+                <th>Mode</th>
+                <th>Same-Day</th>
+                <th>Environment Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {partners.map((p) => (
+                <tr key={p.providerId}>
+                  <td>
+                    <strong>{p.displayName}</strong>
+                    <small style={{ display: "block", color: "var(--muted)" }}><code>{p.providerId}</code></small>
+                  </td>
+                  <td>{p.mode.replace(/_/g, " ")}</td>
+                  <td>{p.supportsSameDay ? "Supported" : "Standard"}</td>
+                  <td>
+                    <span className={`badge ${p.isConfigured ? "badge--success" : "badge--warning"}`}>
+                      {p.isConfigured ? "Ready" : "Credentials Needed"}
+                    </span>
+                    <small style={{ display: "block", color: "var(--muted)", marginTop: 3 }}>{p.statusNote}</small>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {lowStockAlerts.length > 0 && (
+        <div className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>Platform Low-Stock &amp; Stockout Monitor ({lowStockAlerts.length})</h2>
+              <p>Tracked fashion &amp; jewellery SKUs across verified showrooms requiring replenishment.</p>
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Product &amp; SKU</th>
+                  <th>Showroom</th>
+                  <th>Available / Reserved</th>
+                  <th>Severity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lowStockAlerts.slice(0, 20).map((a) => (
+                  <tr key={a.inventoryItemId}>
+                    <td>
+                      <strong>{a.productTitle}</strong>
+                      {a.sku ? <small style={{ display: "block", color: "var(--muted)" }}>{a.sku}</small> : null}
+                    </td>
+                    <td>{a.shopName || "Showroom"}</td>
+                    <td>{a.quantityAvailable} avail · {a.quantityReserved} reserved (min {a.lowStockThreshold})</td>
+                    <td>
+                      <span className={`badge ${a.severity === "out_of_stock" ? "badge--danger" : "badge--warning"}`}>
+                        {a.severity === "out_of_stock" ? "Out of Stock" : "Low Stock"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

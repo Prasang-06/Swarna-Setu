@@ -20,6 +20,22 @@ export interface BudgetTierDefinition {
 
 export const PRICE_BUDGET_TIERS: BudgetTierDefinition[] = [
   {
+    slug: "under-499",
+    label: "Under ₹499",
+    shortLabel: "Under ₹499",
+    description: "Trendy everyday studs, oxidised rings, and fashion gifting picks",
+    maxPrice: 499,
+    href: "/search?maxPrice=499",
+  },
+  {
+    slug: "under-999",
+    label: "Under ₹999",
+    shortLabel: "Under ₹999",
+    description: "Ready-to-ship jhumkas, chokers, bracelets & fashion sets",
+    maxPrice: 999,
+    href: "/search?maxPrice=999",
+  },
+  {
     slug: "under-5000",
     label: "Under ₹5,000",
     shortLabel: "Under ₹5K",
@@ -76,15 +92,41 @@ export interface MaterialDiscoveryTile {
   subtitle: string;
   href: string;
   accentTag: string;
+  imageUrl: string;
 }
 
 export const MATERIAL_DISCOVERY_TILES: MaterialDiscoveryTile[] = [
   {
+    slug: "fashion",
+    label: "Artificial & Fashion",
+    subtitle: "Ready-to-buy everyday statement pieces",
+    href: "/category/fashion-contemporary-jewellery",
+    accentTag: "Direct Buy",
+    imageUrl: "/images/campaigns/campaign-minimal.jpg",
+  },
+  {
+    slug: "oxidised",
+    label: "Oxidised Jewellery",
+    subtitle: "Bohemian jhumkas, chokers & ethnic sets",
+    href: "/category/oxidised-jewellery",
+    accentTag: "Oxidised",
+    imageUrl: "/images/categories/cat-earrings.jpg",
+  },
+  {
+    slug: "silver",
+    label: "925 Silver",
+    subtitle: "Sterling ornaments & silver-plated picks",
+    href: "/category/silver-jewellery",
+    accentTag: "Sterling 925",
+    imageUrl: "/images/categories/cat-silver.jpg",
+  },
+  {
     slug: "gold",
     label: "Gold Jewellery",
-    subtitle: "22K, 18K & 24K heritage craft",
+    subtitle: "Secondary fine 22K & 18K heritage craft",
     href: "/category/gold",
-    accentTag: "22K / 18K",
+    accentTag: "22K / 18K Gold",
+    imageUrl: "/images/categories/cat-traditional.jpg",
   },
   {
     slug: "diamonds",
@@ -92,34 +134,75 @@ export const MATERIAL_DISCOVERY_TILES: MaterialDiscoveryTile[] = [
     subtitle: "Solitaires, studs & certified sets",
     href: "/category/diamonds",
     accentTag: "Diamond",
-  },
-  {
-    slug: "silver",
-    label: "925 Silver",
-    subtitle: "Sterling ornaments & oxidised edit",
-    href: "/category/silver-jewellery",
-    accentTag: "Sterling 925",
-  },
-  {
-    slug: "fashion",
-    label: "Artificial & Fashion",
-    subtitle: "Ready-to-buy everyday statement pieces",
-    href: "/category/fashion-contemporary-jewellery",
-    accentTag: "Direct Buy",
+    imageUrl: "/images/categories/cat-diamonds.jpg",
   },
   {
     slug: "gemstones",
     label: "Gemstones & Polki",
-    subtitle: "Emeralds, rubies, pearls & jadau",
+    subtitle: "Kundan, pearls & festive statement jewellery",
     href: "/category/precious-stone-jewellery",
     accentTag: "Precious Stone",
+    imageUrl: "/images/categories/cat-necklaces.jpg",
+  },
+];
+
+export interface OccasionDiscoveryTile {
+  slug: string;
+  label: string;
+  eyebrow: string;
+  subtitle: string;
+  href: string;
+  imageUrl: string;
+}
+
+export const OCCASION_DISCOVERY_TILES: OccasionDiscoveryTile[] = [
+  {
+    slug: "wedding",
+    label: "Wedding",
+    eyebrow: "Bridal Suites",
+    subtitle: "Chokers, haar & ceremonial gold",
+    href: "/collections/wedding",
+    imageUrl: "/images/categories/cat-bridal.jpg",
   },
   {
-    slug: "platinum",
-    label: "Platinum",
-    subtitle: "950 platinum couple bands & rings",
-    href: "/search?metal=Platinum",
-    accentTag: "PT 950",
+    slug: "engagement",
+    label: "Engagement",
+    eyebrow: "Forever Solitaires",
+    subtitle: "Diamond rings & couple bands",
+    href: "/search?occasion=Engagement",
+    imageUrl: "/images/categories/cat-rings.jpg",
+  },
+  {
+    slug: "anniversary",
+    label: "Anniversary",
+    eyebrow: "Milestone Keepsakes",
+    subtitle: "Pendants, bracelets & fine bands",
+    href: "/search?occasion=Anniversary",
+    imageUrl: "/images/categories/cat-pendants.jpg",
+  },
+  {
+    slug: "everyday",
+    label: "Everyday",
+    eyebrow: "Daily Grace",
+    subtitle: "Light chains, studs & office wear",
+    href: "/collections/daily-wear",
+    imageUrl: "/images/campaigns/campaign-minimal.jpg",
+  },
+  {
+    slug: "festive",
+    label: "Festive",
+    eyebrow: "Muhurat & Puja",
+    subtitle: "Jhumkas, kadas & heritage craft",
+    href: "/collections/festive",
+    imageUrl: "/images/categories/cat-earrings.jpg",
+  },
+  {
+    slug: "gifting",
+    label: "Gifting",
+    eyebrow: "Thoughtful Tokens",
+    subtitle: "Ready-to-buy & silver gifts",
+    href: "/collections/gifting",
+    imageUrl: "/images/campaigns/campaign-gifting.jpg",
   },
 ];
 
@@ -142,7 +225,7 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Comfortable light-weight pieces across independent showrooms",
     description:
       "Lightweight rings, chains, minimal studs, and subtle mangalsutras crafted for daily comfort across verified Nagpur jewellers.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.chains.heroImg,
+    heroImage: "/images/campaigns/campaign-minimal.jpg",
     filterPatch: { occasion: "Daily Wear", sort: "newest" },
     href: "/collections/daily-wear",
   },
@@ -153,7 +236,7 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Multi-showroom bridal suites, necklaces & auspicious heirlooms",
     description:
       "Bridal necklaces, chokers, bangles, and trousseau designs from trusted family jewellers ready for direct showroom consultation.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.bridal.heroImg,
+    heroImage: "/images/campaigns/campaign-bridal-festive.jpg",
     filterPatch: { occasion: "Bridal", sort: "newest" },
     href: "/collections/wedding",
   },
@@ -164,7 +247,7 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Celebrate Gudi Padwa, Diwali & family milestones",
     description:
       "Statement jhumkas, festive bangles, harams, and ceremonial gold & silver pieces curated from participating jewellers.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.necklaces.heroImg,
+    heroImage: "/images/categories/cat-necklaces.jpg",
     filterPatch: { occasion: "Festive", sort: "newest" },
     href: "/collections/festive",
   },
@@ -175,7 +258,7 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Clean silhouettes for workwear and modern styling",
     description:
       "Sleek geometric pendants, contemporary bands, diamond studs, and stackable bracelets for effortless everyday wear.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.diamonds.heroImg,
+    heroImage: "/images/categories/cat-diamonds.jpg",
     filterPatch: { designStyle: "Minimalist Contemporary", sort: "newest" },
     href: "/collections/modern-minimal",
   },
@@ -186,7 +269,7 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Maharashtrian, temple & antique filigree artistry",
     description:
       "Honouring regional goldsmith traditions including Kolhapuri saaj, vati mangalsutras, temple motifs, and handcrafted bangles.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.mangalsutras.heroImg,
+    heroImage: "/images/campaigns/campaign-heritage.jpg",
     filterPatch: { designStyle: "Maharashtrian Heritage", sort: "newest" },
     href: "/collections/traditional",
   },
@@ -197,9 +280,20 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Milestone gifts from silver tokens to fine pendants",
     description:
       "Curated jewellery gifts across budgets from verified jewellers for weddings, anniversaries, birthdays, and festive blessings.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.pendants.heroImg,
+    heroImage: "/images/campaigns/campaign-gifting.jpg",
     filterPatch: { occasion: "Gifting", sort: "newest" },
     href: "/collections/gifting",
+  },
+  {
+    slug: "party-wear",
+    title: "Party Wear",
+    eyebrow: "Statement & Evening Edit",
+    subtitle: "Chandelier earrings, cocktail rings & layered chokers",
+    description:
+      "Eye-catching fashion and plated jewellery from Nagpur showrooms ready for cocktails, sangeet nights, and celebrations.",
+    heroImage: "/images/categories/cat-earrings.jpg",
+    filterPatch: { occasion: "Party Wear", sort: "newest" },
+    href: "/collections/party-wear",
   },
   {
     slug: "under-50k",
@@ -208,7 +302,7 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Priced listings confirmed at or below ₹50,000",
     description:
       "Browse verified ready-to-buy and fixed/rate-linked jewellery priced at ₹50,000 or less across local Nagpur showrooms.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.earrings.heroImg,
+    heroImage: "/images/categories/cat-earrings.jpg",
     filterPatch: { maxPrice: 50000, sort: "price-asc" },
     href: "/collections/under-50k",
   },
@@ -219,7 +313,7 @@ export const CURATED_COLLECTION_DEFINITIONS: CuratedCollectionDefinition[] = [
     subtitle: "Latest verified creations published across AURIVON",
     description:
       "Discover the newest necklaces, earrings, rings, silver accents, and bridal editions uploaded by verified Nagpur showrooms.",
-    heroImage: CATEGORY_PRESENTATION_METADATA.all.heroImg,
+    heroImage: "/images/categories/cat-bangles.jpg",
     filterPatch: { sort: "newest" },
     href: "/collections/new-arrivals",
   },

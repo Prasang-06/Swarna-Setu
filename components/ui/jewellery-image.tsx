@@ -18,8 +18,7 @@ interface JewelleryImageProps {
 
 const OPTIMIZABLE_HOSTS = new Set(["images.unsplash.com", "127.0.0.1", "localhost"]);
 const DEAD_IMAGE_PREFIX = "https://images.unsplash.com/photo-1611591475871-34a946dfbfa2";
-const REPLACEMENT_IMAGE =
-  "https://images.unsplash.com/photo-1611591437281-460bfbe1220a?auto=format&fit=crop&w=900&q=80";
+const REPLACEMENT_IMAGE = PLACEHOLDER_JEWELLERY_IMAGE;
 
 function normalizeJewellerySrc(src: string | undefined): string {
   if (!src) return PLACEHOLDER_JEWELLERY_IMAGE;

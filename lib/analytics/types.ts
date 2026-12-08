@@ -247,6 +247,14 @@ export interface AdminAnalyticsDTO {
   operationalBacklog: AdminOperationalBacklog;
   categoryInsights: AdminCategoryInsightItem[];
   acquisitionAndConversions: AdminAcquisitionConversionSummary;
+  module15Operations?: {
+    sameDayOrdersCount: number;
+    sameDayDeliveredCount: number;
+    sameDaySuccessRatePercentage: number;
+    lowStockSkuCount: number;
+    stockoutSkuCount: number;
+    reservationExpiredCount: number;
+  };
 }
 
 export type ExportScope = "shop" | "admin";

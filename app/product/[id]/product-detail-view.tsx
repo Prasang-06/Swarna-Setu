@@ -33,8 +33,10 @@ import { SiteFooter } from "@/components/site-footer";
 import type { SerializedProduct } from "@/actions/catalogue";
 import { getPublicProductsByIdsAction } from "@/actions/discovery";
 import { submitEnquiryAction, type SerializedEnquiry } from "@/actions/enquiries";
+import { checkProductPinDeliveryAction } from "@/actions/fulfilment";
 import type { SessionSummary } from "@/actions/auth";
 import type { SerializedShop } from "@/actions/shops";
+import type { DeliveryEligibilityResult } from "@/lib/fulfilment/types";
 import type { ProductRecommendationsResult } from "@/lib/discovery/types";
 import {
   formatAvailabilityLabel,
@@ -49,6 +51,10 @@ import {
   isProductCustomisationAvailable,
   resolveProductPurchasePolicy,
 } from "@/lib/catalogue/purchasing";
+import {
+  formatMaterialDisplayLabel,
+  resolveCompareAtDiscount,
+} from "@/lib/catalogue/materials";
 import { trackClientAnalyticsEvent } from "@/lib/analytics/client";
 
 const RING_SIZES = ["10", "12", "14 (Standard)", "16", "18", "20"];
@@ -84,7 +90,16 @@ export function ProductDetailView({
 
   const [selectedImgIdx, setSelectedImgIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState("");
+  const defaultVariant =
+    (product.variants && product.variants.find((v) => v.isDefault)) ||
+    (product.variants && product.variants[0]) ||
+    null;
+  const [selectedVariantId, setSelectedVariantId] = useState<string>(defaultVariant?.id ?? "");
   const [quantity, setQuantity] = useState(1);
+  const [pinInput, setPinInput] = useState("");
+  const [pinCheckBusy, setPinCheckBusy] = useState(false);
+  const [pinCheckResult, setPinCheckResult] = useState<DeliveryEligibilityResult | null>(null);
+  const [pinCheckError, setPinCheckError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [customMode, setCustomMode] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -232,7 +247,43 @@ export function ProductDetailView({
   const isSaved = favorites.includes(product.id);
   const isCompared = compareIds.includes(product.id);
   const purchasePolicy = resolveProductPurchasePolicy(product);
+  const activeVariant =
+    (product.variants || []).find((v) => v.id === selectedVariantId) ?? null;
+  const activeUnitPrice =
+    activeVariant?.priceInr && activeVariant.priceInr > 0
+      ? activeVariant.priceInr
+      : purchasePolicy.unitPrice;
+  const activeCompareAt = resolveCompareAtDiscount(
+    activeUnitPrice,
+    activeVariant?.compareAtPrice ?? product.compareAtPrice
+  );
+  const materialDisplay =
+    formatMaterialDisplayLabel(product.materialType) || metalTypeAttr;
   const isCustomisable = isProductCustomisationAvailable(product);
+
+  async function handleCheckDeliveryPin(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const pin = pinInput.trim();
+    if (!/^[1-9]\d{5}$/.test(pin)) {
+      setPinCheckError("Enter a valid 6-digit Indian PIN code (e.g. 440001).");
+      setPinCheckResult(null);
+      return;
+    }
+    setPinCheckBusy(true);
+    setPinCheckError(null);
+    const res = await checkProductPinDeliveryAction({
+      productId: product.id,
+      destinationPincode: pin,
+      quantity,
+    });
+    setPinCheckBusy(false);
+    if (res.success) {
+      setPinCheckResult(res.data);
+    } else {
+      setPinCheckResult(null);
+      setPinCheckError(res.error.message);
+    }
+  }
   const isUnavailable =
     product.availabilityStatus === "unavailable" ||
     product.availabilityStatus === "out_of_stock" ||
@@ -565,8 +616,18 @@ export function ProductDetailView({
                               Showroom Selling Price
                             </span>
                             <span className="pdp-price-amount">
-                              {formatInrAmount(ps.estimatedTotal, ps.currency)}
+                              {formatInrAmount(activeUnitPrice ?? ps.estimatedTotal, ps.currency)}
                             </span>
+                            {activeCompareAt && (
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                                <span style={{ fontSize: 14, color: "var(--muted)", textDecoration: "line-through" }}>
+                                  {formatInrAmount(activeCompareAt.compareAtPrice, ps.currency)}
+                                </span>
+                                <span className="badge badge--success">
+                                  Save {activeCompareAt.discountPercent}% (₹{activeCompareAt.savingsInr.toLocaleString("en-IN")})
+                                </span>
+                              </div>
+                            )}
                           </div>
                           <span className="pdp-price-type-pill fixed">
                             Seller Fixed Price
@@ -831,7 +892,37 @@ export function ProductDetailView({
                 })()}
               </div>
 
-              {optionConfig && (
+              {product.variants && product.variants.length > 0 ? (
+                <div className="pdp-options-container">
+                  <div className="pdp-options-header">
+                    <strong>Select Variant ({product.variants[0]?.optionName || "Option"})</strong>
+                    {activeVariant?.sku && (
+                      <small style={{ color: "var(--muted)" }}>SKU: {activeVariant.sku}</small>
+                    )}
+                  </div>
+                  <div className="pdp-options-grid" role="radiogroup" aria-label="Select product variant">
+                    {product.variants.map((variant) => {
+                      const active = variant.id === selectedVariantId;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`pdp-option-pill ${active ? "is-selected" : ""}`}
+                          onClick={() => {
+                            setSelectedVariantId(variant.id);
+                            setSelectedOption(variant.optionValue);
+                          }}
+                        >
+                          {variant.optionValue}
+                          {variant.priceInr ? ` · ₹${variant.priceInr.toLocaleString("en-IN")}` : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : optionConfig ? (
                 <div className="pdp-options-container">
                   <div className="pdp-options-header">
                     <strong>{optionConfig.title}</strong>
@@ -858,7 +949,7 @@ export function ProductDetailView({
                     ))}
                   </div>
                 </div>
-              )}
+              ) : null}
 
               {/* Purchasing & Fulfilment Eligibility Box */}
               <div
@@ -873,6 +964,11 @@ export function ProductDetailView({
                 }}
               >
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  {materialDisplay && (
+                    <span className="badge badge--light">
+                      Material: {materialDisplay}
+                    </span>
+                  )}
                   <span className={`badge ${purchasePolicy.canDirectBuy ? "badge--success" : "badge--gold"}`}>
                     {purchasePolicy.canDirectBuy
                       ? purchasePolicy.canRequestQuotation
@@ -882,6 +978,11 @@ export function ProductDetailView({
                         ? "Out of Stock"
                         : "Showroom Quotation Required"}
                   </span>
+                  {purchasePolicy.canDirectBuy && product.sameDayEligible && product.shop?.sameDayConfigured && (
+                    <span className="badge badge--success" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <Clock size={11} /> Same-Day Delivery Eligible
+                    </span>
+                  )}
                   {purchasePolicy.supportsDelivery && (
                     <span className="badge badge--info" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                       <Truck size={11} /> Home Delivery Eligible
@@ -903,6 +1004,75 @@ export function ProductDetailView({
                     {purchasePolicy.deliveryBlockedReason}
                   </div>
                 )}
+
+                {/* Interactive PIN Code Delivery Checker */}
+                <form
+                  onSubmit={handleCheckDeliveryPin}
+                  style={{
+                    marginTop: 6,
+                    paddingTop: 10,
+                    borderTop: "1px solid var(--line)",
+                    display: "grid",
+                    gap: 6,
+                  }}
+                >
+                  <label htmlFor="pdp-pin-check" style={{ fontWeight: 700, fontSize: 12 }}>
+                    Check Delivery &amp; Same-Day Eligibility (Nagpur / India PIN Code)
+                  </label>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      id="pdp-pin-check"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter 6-digit PIN (e.g. 440001)"
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value)}
+                      style={{ flex: 1, padding: "7px 10px", fontSize: 12.5, borderRadius: "var(--radius)", border: "1px solid var(--line)" }}
+                    />
+                    <button
+                      type="submit"
+                      className="button button--light button--sm"
+                      disabled={pinCheckBusy}
+                    >
+                      {pinCheckBusy ? "Checking..." : "Check PIN"}
+                    </button>
+                  </div>
+                  {pinCheckError && (
+                    <div style={{ fontSize: 11.5, color: "var(--red)" }}>{pinCheckError}</div>
+                  )}
+                  {pinCheckResult && (
+                    <div
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: "var(--radius)",
+                        background:
+                          pinCheckResult.status === "SAME_DAY_AVAILABLE"
+                            ? "#ecfdf5"
+                            : pinCheckResult.eligible
+                              ? "var(--paper)"
+                              : "#fef3f2",
+                        border: "1px solid var(--line)",
+                        fontSize: 11.5,
+                      }}
+                    >
+                      <strong style={{ display: "block", marginBottom: 2 }}>
+                        {pinCheckResult.status.replace(/_/g, " ")} · {pinCheckResult.estimatedWindowLabel}
+                      </strong>
+                      <span>{pinCheckResult.message}</span>
+                      {pinCheckResult.shippingFee !== null && (
+                        <span style={{ display: "block", marginTop: 2, color: "var(--muted)" }}>
+                          Estimated delivery fee:{" "}
+                          {pinCheckResult.shippingFee === 0
+                            ? "Free"
+                            : `₹${pinCheckResult.shippingFee.toLocaleString("en-IN")}`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 11, color: "var(--muted)" }}>
+                    Hygiene &amp; quality inspection: Easy pickup/return support for transit-damaged fashion items via Order Support; bespoke/pierced items follow showroom terms.
+                  </div>
+                </form>
               </div>
 
               <div className="pdp-actions-stack">
@@ -946,8 +1116,9 @@ export function ProductDetailView({
                     <div className="pdp-dual-actions">
                       <Link
                         id="pdp-primary-cta"
-                        href={`/checkout?productId=${product.id}&qty=${quantity}${selectedOption ? `&opt=${encodeURIComponent(selectedOption)}` : ""
-                          }`}
+                        href={`/checkout?productId=${product.id}&qty=${quantity}${
+                          activeVariant ? `&variantId=${encodeURIComponent(activeVariant.id)}` : ""
+                        }${selectedOption ? `&opt=${encodeURIComponent(selectedOption)}` : ""}`}
                         className="button button--gold pdp-primary-cta"
                       >
                         Buy Now <ArrowRight size={16} />

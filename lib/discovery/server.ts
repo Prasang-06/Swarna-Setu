@@ -8,6 +8,7 @@ import {
   normalizeFulfilmentOption,
   normalizePurchaseMode,
 } from "@/lib/catalogue/purchasing";
+import { normalizeProductMaterial } from "@/lib/catalogue/materials";
 import { getCatalogueInventoryPolicy } from "@/lib/inventory/policy";
 import type { CatalogueInventoryPolicyConfig } from "@/lib/inventory/types";
 import { extractPublicPriceSummary } from "@/lib/pricing/recalculation-service";
@@ -70,6 +71,10 @@ export function buildPublicProductInclude(includeShopContact: boolean = false) {
     images: {
       orderBy: [{ isPrimary: "desc" as const }, { sortOrder: "asc" as const }, { createdAt: "asc" as const }],
     },
+    variants: {
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
+    },
     attributeValues: PUBLIC_PRODUCT_ATTRIBUTE_VALUES_INCLUDE,
     pricingProfile: {
       select: PUBLIC_PRICING_PROFILE_SELECT,
@@ -100,6 +105,8 @@ export function buildPublicProductInclude(includeShopContact: boolean = false) {
               select: {
                 isEnabled: true,
                 rateType: true,
+                sameDayEnabled: true,
+                deliverySuspended: true,
               },
             },
           }
@@ -114,6 +121,8 @@ export function buildPublicProductInclude(includeShopContact: boolean = false) {
               select: {
                 isEnabled: true,
                 rateType: true,
+                sameDayEnabled: true,
+                deliverySuspended: true,
               },
             },
           },
@@ -193,11 +202,25 @@ export function serializePublicProduct(
   );
 
   const rawMeta = (product.metadata as Record<string, unknown> | null) ?? {};
-  const explicitPurchaseMode = normalizePurchaseMode(rawMeta.purchaseMode);
+  const explicitPurchaseMode = normalizePurchaseMode(
+    product.purchaseMode ?? rawMeta.purchaseMode
+  );
   const customisationAvailable =
-    typeof rawMeta.customisationAvailable === "boolean"
-      ? rawMeta.customisationAvailable
-      : null;
+    typeof product.customisable === "boolean"
+      ? product.customisable
+      : typeof rawMeta.customisationAvailable === "boolean"
+        ? rawMeta.customisationAvailable
+        : null;
+  const materialType =
+    normalizeProductMaterial(product.materialType) ??
+    normalizeProductMaterial(product.pricingProfile?.metalType) ??
+    normalizeProductMaterial((product.attributes as Record<string, unknown> | null)?.metalType);
+  const styleTags = Array.isArray(product.styleTags)
+    ? (product.styleTags as unknown[]).filter((t): t is string => typeof t === "string")
+    : [];
+  const occasionTags = Array.isArray(product.occasionTags)
+    ? (product.occasionTags as unknown[]).filter((t): t is string => typeof t === "string")
+    : [];
   const hasInventoryRows = Array.isArray(product.inventoryItems);
   const hasInventoryRecord = hasInventoryRows ? product.inventoryItems!.length > 0 : undefined;
   const inStock = hasInventoryRows
@@ -208,10 +231,14 @@ export function serializePublicProduct(
     ? Boolean(
         product.shop.deliveryEnabled &&
           product.shop.deliverySettings?.isEnabled &&
+          !product.shop.deliverySettings?.deliverySuspended &&
           product.shop.deliverySettings.rateType !== "unconfigured" &&
           product.shop.deliverySettings.rateType !== "pending_quotation"
       )
     : false;
+  const shopSameDayConfigured = Boolean(
+    shopDeliveryConfigured && product.shop?.deliverySettings?.sameDayEnabled
+  );
 
   return {
     id: product.id,
@@ -231,6 +258,29 @@ export function serializePublicProduct(
     deliveryLeadDays: product.deliveryLeadDays ?? null,
     purchaseMode: explicitPurchaseMode,
     customisationAvailable,
+    materialType,
+    compareAtPrice: product.compareAtPrice ? Number(product.compareAtPrice) : null,
+    fixedPriceInr: product.fixedPriceInr ? Number(product.fixedPriceInr) : null,
+    sameDayEligible: Boolean(product.sameDayEligible),
+    prepTimeMinutes: product.prepTimeMinutes ?? null,
+    isFeatured: Boolean(product.isFeatured),
+    featuredRank: product.featuredRank ?? null,
+    styleTags,
+    occasionTags,
+    variants: (product.variants ?? []).map((v) => ({
+      id: v.id,
+      productId: v.productId,
+      sku: v.sku,
+      title: v.title,
+      optionName: v.optionName,
+      optionValue: v.optionValue,
+      priceInr: v.priceInr ? Number(v.priceInr) : null,
+      compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
+      grossWeight: v.grossWeight ? Number(v.grossWeight) : null,
+      isDefault: v.isDefault,
+      isActive: v.isActive,
+      sortOrder: v.sortOrder,
+    })),
     ...(inStock !== undefined ? { inStock } : {}),
     ...(hasInventoryRecord !== undefined ? { hasInventoryRecord } : {}),
     attributes: (product.attributes as Record<string, unknown>) ?? {},
@@ -274,6 +324,7 @@ export function serializePublicProduct(
           ...("contactPhone" in product.shop ? { contactPhone: product.shop.contactPhone } : {}),
           ...("contactEmail" in product.shop ? { contactEmail: product.shop.contactEmail } : {}),
           deliveryEnabled: shopDeliveryConfigured,
+          sameDayConfigured: shopSameDayConfigured,
         }
       : undefined,
   };
@@ -438,6 +489,9 @@ export async function findRankedSearchMatchIds(
     p.title ILIKE ${paramRef} ESCAPE '\\'
     OR COALESCE(p.description, '') ILIKE ${paramRef} ESCAPE '\\'
     OR COALESCE(p.sku, '') ILIKE ${paramRef} ESCAPE '\\'
+    OR COALESCE(p.material_type, '') ILIKE ${paramRef} ESCAPE '\\'
+    OR COALESCE(p.style_tags::text, '') ILIKE ${paramRef} ESCAPE '\\'
+    OR COALESCE(p.occasion_tags::text, '') ILIKE ${paramRef} ESCAPE '\\'
     OR COALESCE(c.name, '') ILIKE ${paramRef} ESCAPE '\\'
     OR COALESCE(c_p1.name, '') ILIKE ${paramRef} ESCAPE '\\'
     OR COALESCE(c_p2.name, '') ILIKE ${paramRef} ESCAPE '\\'
@@ -904,6 +958,42 @@ export async function executePublicCatalogueQuery(
     andClauses.push({ availabilityStatus: { not: "out_of_stock" } });
   }
 
+  if (rawState.sameDayOnly) {
+    andClauses.push({
+      sameDayEligible: true,
+      stockMode: "standard",
+      availabilityStatus: { notIn: ["out_of_stock", "unavailable"] },
+      shop: {
+        deliveryEnabled: true,
+        deliverySettings: {
+          is: {
+            isEnabled: true,
+            sameDayEnabled: true,
+            deliverySuspended: false,
+          },
+        },
+      },
+    });
+  }
+
+  if (rawState.directBuyOnly) {
+    andClauses.push({
+      stockMode: "standard",
+      OR: [{ purchaseMode: null }, { purchaseMode: { not: "quote_only" } }],
+    });
+  }
+
+  if (rawState.city && rawState.city !== "all") {
+    andClauses.push({
+      shop: {
+        OR: [
+          { locality: { contains: rawState.city, mode: "insensitive" } },
+          { address: { contains: rawState.city, mode: "insensitive" } },
+        ],
+      },
+    });
+  }
+
   // Server-side ranked search via safe parameterized ILIKE
   let searchScoreMap = new Map<string, number>();
   let orderedSearchIds: string[] = [];
@@ -1111,7 +1201,14 @@ export async function executePublicCatalogueQuery(
     }
   } else {
     let orderBy: Prisma.ProductOrderByWithRelationInput[];
-    if (sort === "weight-asc") {
+    if (sort === "popularity") {
+      orderBy = [
+        { orderItems: { _count: "desc" } },
+        { isFeatured: "desc" },
+        { publishedAt: { sort: "desc", nulls: "last" } },
+        { createdAt: "desc" },
+      ];
+    } else if (sort === "weight-asc") {
       orderBy = [
         { grossWeight: { sort: "asc", nulls: "last" } },
         { createdAt: "desc" },

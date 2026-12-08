@@ -689,6 +689,27 @@ export async function getPublicShopCatalogueAction(
 /**
  * Public discovery: Database-backed homepage merchandising & discovery payload.
  */
+export async function getPublicAnnouncementConfigAction(): Promise<
+  ActionResponse<{
+    enabled: boolean;
+    items: Array<{ text: string; href?: string }>;
+  }>
+> {
+  try {
+    const config = await loadHomepageSectionConfig(db);
+    return successResponse({
+      enabled: config.announcementEnabled !== false,
+      items: config.announcementItems ?? [],
+    });
+  } catch (error) {
+    if (error instanceof AppError) {
+      return errorResponse(error.code, error.message, error.issues);
+    }
+    const mapped = mapDatabaseError(error);
+    return errorResponse(mapped.code, mapped.message, mapped.issues);
+  }
+}
+
 export async function getHomepageDiscoveryDataAction(
   rawGuestRecentIds: string[] = []
 ): Promise<ActionResponse<HomepageDiscoveryPayload>> {
@@ -851,6 +872,21 @@ export async function getHomepageDiscoveryDataAction(
       recommendedProducts = diverse;
     }
 
+    const CATEGORY_PRIORITY = [
+      "earrings",
+      "rings",
+      "necklaces",
+      "pendants",
+      "bangles",
+      "bracelets",
+      "chains",
+      "mangalsutras",
+      "nose-jewellery",
+      "anklets",
+      "bridal-sets",
+      "silver-jewellery",
+    ];
+
     // Active root categories with rolled-up hierarchical DB counts
     const rootNodes = taxonomyCounts.tree.roots
       .filter((c) => c.isActive)
@@ -861,6 +897,14 @@ export async function getHomepageDiscoveryDataAction(
           ...c,
           imageUrl: sanitizePublicMediaUrl(c.imageUrl, fallbackImg) || fallbackImg,
         };
+      })
+      .sort((a, b) => {
+        const aPrio = CATEGORY_PRIORITY.indexOf(a.slug.toLowerCase());
+        const bPrio = CATEGORY_PRIORITY.indexOf(b.slug.toLowerCase());
+        const aRank = aPrio === -1 ? 99 : aPrio;
+        const bRank = bPrio === -1 ? 99 : bPrio;
+        if (aRank !== bRank) return aRank - bRank;
+        return (b.productCount ?? 0) - (a.productCount ?? 0);
       });
 
     // Build DB-backed Popular Collections from active categories + curated collections
@@ -888,7 +932,7 @@ export async function getHomepageDiscoveryDataAction(
 
     return successResponse({
       shops,
-      featuredCategories: rootNodes.slice(0, 10),
+      featuredCategories: rootNodes.slice(0, 12),
       popularCollections,
       featuredProducts,
       recentProducts,
@@ -900,6 +944,10 @@ export async function getHomepageDiscoveryDataAction(
       weddingOccasionProducts: merchandisingSlices.weddingOccasionProducts,
       trendingProducts: merchandisingSlices.trendingProducts,
       under50kProducts: merchandisingSlices.under50kProducts,
+      under999Products: merchandisingSlices.under999Products,
+      bestsellerProducts: merchandisingSlices.bestsellerProducts,
+      sameDayProducts: merchandisingSlices.sameDayProducts,
+      goldSpotlightProducts: merchandisingSlices.goldSpotlightProducts,
       curatedCollections: merchandisingSlices.curatedCollections,
       merchandisingConfig,
     });

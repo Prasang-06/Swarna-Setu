@@ -340,6 +340,33 @@ export function AdminAnalyticsPanel() {
                 />
               </div>
 
+              {data.module15Operations && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <div className="text-xs font-medium text-stone-500">Same-Day Orders ({data.dateRange.label})</div>
+                    <div className="mt-1 text-2xl font-bold text-stone-900">{data.module15Operations.sameDayOrdersCount}</div>
+                    <div className="mt-1 text-xs text-stone-500">
+                      Success rate: <strong>{data.module15Operations.sameDaySuccessRatePercentage}%</strong> ({data.module15Operations.sameDayDeliveredCount} completed)
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <div className="text-xs font-medium text-stone-500">Low-Stock Active SKUs</div>
+                    <div className="mt-1 text-2xl font-bold text-amber-700">{data.module15Operations.lowStockSkuCount}</div>
+                    <div className="mt-1 text-xs text-stone-500">Tracked items at or below restock threshold</div>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <div className="text-xs font-medium text-stone-500">Out-of-Stock Active SKUs</div>
+                    <div className="mt-1 text-2xl font-bold text-rose-700">{data.module15Operations.stockoutSkuCount}</div>
+                    <div className="mt-1 text-xs text-stone-500">Requires seller stock replenishment</div>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <div className="text-xs font-medium text-stone-500">Expired Unpaid Reservations</div>
+                    <div className="mt-1 text-2xl font-bold text-stone-900">{data.module15Operations.reservationExpiredCount}</div>
+                    <div className="mt-1 text-xs text-stone-500">Pending auto-release in Shipments &amp; Ops</div>
+                  </div>
+                </div>
+              )}
+
               {/* Growth Trends Chart */}
               <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-stone-100 pb-3">

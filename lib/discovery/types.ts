@@ -9,6 +9,7 @@ import type {
 export const DISCOVERY_SORT_OPTIONS = [
   "relevance",
   "newest",
+  "popularity",
   "price-asc",
   "price-desc",
   "weight-asc",
@@ -44,6 +45,9 @@ export interface DiscoveryFilterState {
   designStyle?: string;
   occasion?: string;
   availabilityStatus?: PublicAvailabilityFilterOption;
+  sameDayOnly?: boolean;
+  directBuyOnly?: boolean;
+  city?: string;
   minPrice?: number | null;
   maxPrice?: number | null;
   attributeFilters: Record<string, string | string[] | boolean>;
@@ -138,6 +142,36 @@ export interface PopularCollectionTile {
   kind: "curated" | "taxonomy";
 }
 
+export interface HomepageAnnouncementItem {
+  text: string;
+  href?: string;
+}
+
+export interface HomepageHeroSlideConfig {
+  id: string;
+  eyebrow: string;
+  heading: string;
+  subheading: string;
+  ctaLabel: string;
+  ctaHref: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaHref?: string;
+  desktopImageUrl: string;
+  mobileImageUrl: string;
+  alt: string;
+}
+
+export interface HomepageEditorialCampaignConfig {
+  id: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  href: string;
+  imageUrl: string;
+  alt: string;
+}
+
 export interface HomepageSectionConfig {
   showCategorySection: boolean;
   showMaterialSection: boolean;
@@ -150,7 +184,16 @@ export interface HomepageSectionConfig {
   showUnder50kSection: boolean;
   showFeaturedJewellersSection: boolean;
   showRecentlyViewedSection: boolean;
+  showOccasionsSection?: boolean;
+  showCampaignsSection?: boolean;
+  showAssuranceSection?: boolean;
+  showSameDaySection?: boolean;
+  showGoldSpotlightSection?: boolean;
   featuredCollectionSlugs: string[];
+  announcementEnabled?: boolean;
+  announcementItems?: HomepageAnnouncementItem[];
+  heroSlides?: HomepageHeroSlideConfig[];
+  editorialCampaigns?: HomepageEditorialCampaignConfig[];
 }
 
 export interface HomepageDiscoveryPayload {
@@ -167,6 +210,10 @@ export interface HomepageDiscoveryPayload {
   weddingOccasionProducts?: SerializedProduct[];
   trendingProducts?: SerializedProduct[];
   under50kProducts?: SerializedProduct[];
+  under999Products?: SerializedProduct[];
+  bestsellerProducts?: SerializedProduct[];
+  sameDayProducts?: SerializedProduct[];
+  goldSpotlightProducts?: SerializedProduct[];
   curatedCollections?: PopularCollectionTile[];
   merchandisingConfig?: HomepageSectionConfig;
 }

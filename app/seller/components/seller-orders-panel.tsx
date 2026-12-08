@@ -34,9 +34,13 @@ import {
   createShipmentAction,
   dispatchShipmentAction,
   verifyDeliveryPasscodeAction,
+  listThirdPartyPartnerStatusesAction,
 } from "@/actions/fulfilment";
 import type { OrderDTO, OrderStatus } from "@/lib/orders/types";
-import type { DeliveryRateType } from "@/lib/fulfilment/types";
+import type {
+  DeliveryRateType,
+  ThirdPartyPartnerStatusDTO,
+} from "@/lib/fulfilment/types";
 import { formatInrAmount, niceDate } from "@/lib/catalogue/formatters";
 
 interface SellerOrdersPanelProps {
@@ -78,6 +82,7 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
   // Showroom Delivery Settings panel
   const [deliveryConfigOpen, setDeliveryConfigOpen] = useState(false);
   const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [partnerStatuses, setPartnerStatuses] = useState<ThirdPartyPartnerStatusDTO[]>([]);
   const [deliverySettings, setDeliverySettings] = useState<{
     isEnabled: boolean;
     rateType: DeliveryRateType;
@@ -86,6 +91,18 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
     pincodesText: string;
     allowAllPincodes: boolean;
     handlingDays: string;
+    courierPartner: string;
+    city: string;
+    originPincode: string;
+    sameDayEnabled: boolean;
+    sameDayCutoffTime: string;
+    sameDayFee: string;
+    sameDayFreeThreshold: string;
+    sameDayPrepMinutes: string;
+    maxDeliveryDistanceKm: string;
+    sameDayPincodesText: string;
+    deliverySuspended: boolean;
+    suspensionReason: string;
   }>({
     isEnabled: false,
     rateType: "unconfigured",
@@ -94,6 +111,18 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
     pincodesText: "",
     allowAllPincodes: false,
     handlingDays: "2",
+    courierPartner: "manual_dispatch",
+    city: "Nagpur",
+    originPincode: "",
+    sameDayEnabled: false,
+    sameDayCutoffTime: "16:00",
+    sameDayFee: "",
+    sameDayFreeThreshold: "",
+    sameDayPrepMinutes: "90",
+    maxDeliveryDistanceKm: "12",
+    sameDayPincodesText: "",
+    deliverySuspended: false,
+    suspensionReason: "",
   });
 
   // Home delivery shipment dispatch / OTP verification
@@ -127,9 +156,16 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
 
   useEffect(() => {
     let active = true;
-    getShopDeliverySettingsAction(shopId)
-      .then((res) => {
-        if (!active || !res.success || !res.data) return;
+    Promise.all([
+      getShopDeliverySettingsAction(shopId),
+      listThirdPartyPartnerStatusesAction(),
+    ])
+      .then(([res, partnersRes]) => {
+        if (!active) return;
+        if (partnersRes.success) {
+          setPartnerStatuses(partnersRes.data);
+        }
+        if (!res.success || !res.data) return;
         const d = res.data;
         setDeliverySettings({
           isEnabled: d.isEnabled,
@@ -140,6 +176,20 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
           pincodesText: d.serviceablePincodes.join(", "),
           allowAllPincodes: d.allowAllPincodes,
           handlingDays: String(d.handlingDays ?? 2),
+          courierPartner: d.courierPartner || "manual_dispatch",
+          city: d.city || "Nagpur",
+          originPincode: d.originPincode || "",
+          sameDayEnabled: Boolean(d.sameDayEnabled),
+          sameDayCutoffTime: d.sameDayCutoffTime || "16:00",
+          sameDayFee: d.sameDayFee !== null ? String(d.sameDayFee) : "",
+          sameDayFreeThreshold:
+            d.sameDayFreeThreshold !== null ? String(d.sameDayFreeThreshold) : "",
+          sameDayPrepMinutes: String(d.sameDayPrepMinutes ?? 90),
+          maxDeliveryDistanceKm:
+            d.maxDeliveryDistanceKm !== null ? String(d.maxDeliveryDistanceKm) : "",
+          sameDayPincodesText: (d.sameDayPincodes || []).join(", "),
+          deliverySuspended: Boolean(d.deliverySuspended),
+          suspensionReason: d.suspensionReason || "",
         });
       })
       .catch(() => {});
@@ -157,6 +207,10 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
         .split(",")
         .map((s) => s.trim())
         .filter((s) => /^\d{6}$/.test(s));
+      const sameDayPincodes = deliverySettings.sameDayPincodesText
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => /^\d{6}$/.test(s));
       const res = await updateShopDeliverySettingsAction({
         shopId,
         isEnabled: deliverySettings.isEnabled,
@@ -171,11 +225,31 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
             : null,
         serviceablePincodes: pincodes,
         allowAllPincodes: deliverySettings.allowAllPincodes,
-        handlingDays: Math.max(0, parseInt(deliverySettings.handlingDays, 10) || 2),
-        courierPartner: "manual_dispatch",
+        handlingDays: Math.max(1, parseInt(deliverySettings.handlingDays, 10) || 2),
+        courierPartner: deliverySettings.courierPartner || "manual_dispatch",
+        city: deliverySettings.city.trim() || "Nagpur",
+        originPincode: deliverySettings.originPincode.trim() || null,
+        sameDayEnabled: deliverySettings.sameDayEnabled,
+        sameDayCutoffTime: deliverySettings.sameDayCutoffTime.trim() || "16:00",
+        sameDayFee:
+          deliverySettings.sameDayFee.trim() !== ""
+            ? Number(deliverySettings.sameDayFee)
+            : null,
+        sameDayFreeThreshold:
+          deliverySettings.sameDayFreeThreshold.trim() !== ""
+            ? Number(deliverySettings.sameDayFreeThreshold)
+            : null,
+        sameDayPrepMinutes: Math.max(0, parseInt(deliverySettings.sameDayPrepMinutes, 10) || 90),
+        maxDeliveryDistanceKm:
+          deliverySettings.maxDeliveryDistanceKm.trim() !== ""
+            ? Number(deliverySettings.maxDeliveryDistanceKm)
+            : null,
+        sameDayPincodes,
+        deliverySuspended: deliverySettings.deliverySuspended,
+        suspensionReason: deliverySettings.suspensionReason.trim() || null,
       });
       if (res.success) {
-        setSuccessMsg("Showroom home delivery settings saved.");
+        setSuccessMsg("Showroom hyperlocal & home delivery settings saved.");
         setDeliveryConfigOpen(false);
       } else {
         setErrorMsg(res.error.message);
@@ -452,6 +526,177 @@ export function SellerOrdersPanel({ shopId }: SellerOrdersPanelProps) {
                 }
               />
             </div>
+            <div className="form-field">
+              <label htmlFor="sd-city">Primary Hyperlocal City</label>
+              <input
+                id="sd-city"
+                value={deliverySettings.city}
+                onChange={(e) =>
+                  setDeliverySettings({ ...deliverySettings, city: e.target.value })
+                }
+                placeholder="Nagpur"
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sd-origin-pin">Showroom Dispatch PIN Code</label>
+              <input
+                id="sd-origin-pin"
+                maxLength={6}
+                placeholder="e.g. 440001"
+                value={deliverySettings.originPincode}
+                onChange={(e) =>
+                  setDeliverySettings({ ...deliverySettings, originPincode: e.target.value })
+                }
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sd-partner">Preferred Delivery / Courier Partner</label>
+              <select
+                id="sd-partner"
+                value={deliverySettings.courierPartner}
+                onChange={(e) =>
+                  setDeliverySettings({ ...deliverySettings, courierPartner: e.target.value })
+                }
+              >
+                {partnerStatuses.length > 0 ? (
+                  partnerStatuses.map((p) => (
+                    <option key={p.providerId} value={p.providerId}>
+                      {p.displayName} {p.isConfigured ? "(Ready)" : "(Credentials Required)"}
+                    </option>
+                  ))
+                ) : (
+                  <option value="manual_dispatch">Showroom Managed / Local Rider Dispatch</option>
+                )}
+              </select>
+            </div>
+            <div className="form-field form-field--full" style={{ paddingTop: 6, borderTop: "1px solid var(--line)" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={deliverySettings.sameDayEnabled}
+                  onChange={(e) =>
+                    setDeliverySettings({
+                      ...deliverySettings,
+                      sameDayEnabled: e.target.checked,
+                    })
+                  }
+                />
+                Enable Same-Day Hyperlocal Delivery (Ready-Stock Items Only)
+              </label>
+            </div>
+            {deliverySettings.sameDayEnabled && (
+              <>
+                <div className="form-field">
+                  <label htmlFor="sd-cutoff">Same-Day Order Cut-off Time (IST)</label>
+                  <input
+                    id="sd-cutoff"
+                    type="time"
+                    value={deliverySettings.sameDayCutoffTime}
+                    onChange={(e) =>
+                      setDeliverySettings({
+                        ...deliverySettings,
+                        sameDayCutoffTime: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="sd-prep-mins">Order Prep Time (Minutes)</label>
+                  <input
+                    id="sd-prep-mins"
+                    type="number"
+                    min="0"
+                    max="1440"
+                    value={deliverySettings.sameDayPrepMinutes}
+                    onChange={(e) =>
+                      setDeliverySettings({
+                        ...deliverySettings,
+                        sameDayPrepMinutes: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="sd-sameday-fee">Same-Day Delivery Fee (₹)</label>
+                  <input
+                    id="sd-sameday-fee"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="e.g. 99"
+                    value={deliverySettings.sameDayFee}
+                    onChange={(e) =>
+                      setDeliverySettings({ ...deliverySettings, sameDayFee: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="sd-max-km">Max Same-Day Distance (km)</label>
+                  <input
+                    id="sd-max-km"
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="0.5"
+                    placeholder="e.g. 12"
+                    value={deliverySettings.maxDeliveryDistanceKm}
+                    onChange={(e) =>
+                      setDeliverySettings({
+                        ...deliverySettings,
+                        maxDeliveryDistanceKm: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="form-field form-field--full">
+                  <label htmlFor="sd-sameday-pins">
+                    Same-Day Serviceable PIN Codes (comma-separated, e.g. Nagpur zone PINs)
+                  </label>
+                  <input
+                    id="sd-sameday-pins"
+                    placeholder="e.g. 440001, 440010, 440012, 440020"
+                    value={deliverySettings.sameDayPincodesText}
+                    onChange={(e) =>
+                      setDeliverySettings({
+                        ...deliverySettings,
+                        sameDayPincodesText: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+              </>
+            )}
+            <div className="form-field form-field--full">
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--red)" }}>
+                <input
+                  type="checkbox"
+                  checked={deliverySettings.deliverySuspended}
+                  onChange={(e) =>
+                    setDeliverySettings({
+                      ...deliverySettings,
+                      deliverySuspended: e.target.checked,
+                    })
+                  }
+                />
+                Temporarily Pause / Suspend Delivery Dispatch
+              </label>
+            </div>
+            {deliverySettings.deliverySuspended && (
+              <div className="form-field form-field--full">
+                <label htmlFor="sd-suspend-reason">Pause Reason Shown to Buyers</label>
+                <input
+                  id="sd-suspend-reason"
+                  value={deliverySettings.suspensionReason}
+                  onChange={(e) =>
+                    setDeliverySettings({
+                      ...deliverySettings,
+                      suspensionReason: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. Store holiday / high local festive volume"
+                />
+              </div>
+            )}
             <div className="form-field form-field--full">
               <label htmlFor="sd-pins">Serviceable 6-Digit PIN Codes (comma-separated)</label>
               <input

@@ -54,6 +54,11 @@ import {
 } from "@/lib/orders/schemas";
 import { validateOrderStateTransition } from "@/lib/orders/state-machine";
 import { calculateOrderShipping } from "@/lib/fulfilment/shipping-calculator";
+import {
+  CHECKOUT_RESERVATION_TTL_MINUTES,
+  reserveInventoryAtomic,
+  restockCancelledOrderInventory,
+} from "@/lib/inventory/atomic";
 import { trackTrustedServerAnalyticsEvent } from "@/lib/analytics/events";
 import { getPaymentGatewayPosture } from "@/lib/payments/config";
 import type { Prisma } from "@prisma/client";
@@ -339,6 +344,7 @@ async function validateAndResolveCheckoutPricing(
     status: string;
     availabilityStatus: string;
     stockMode: string;
+    purchaseMode?: string | null;
     metadata: unknown;
     shop: {
       displayName: string;
@@ -387,7 +393,9 @@ async function validateAndResolveCheckoutPricing(
   }
 
   const rawMeta = (product.metadata as Record<string, unknown> | null) ?? {};
-  const explicitPurchaseMode = normalizePurchaseMode(rawMeta.purchaseMode);
+  const explicitPurchaseMode = normalizePurchaseMode(
+    product.purchaseMode ?? rawMeta.purchaseMode
+  );
 
   if (explicitPurchaseMode === "quote_only" || product.pricingProfile?.pricingMode === "quote_only") {
     throw new ValidationError(
@@ -523,31 +531,43 @@ export async function checkoutProductAction(
 
       const totalPrice = unitPrice * input.quantity;
 
-      // 2. Revalidate and lock inventory atomically
-      const inventory = await tx.productInventory.findFirst({
-        where: {
-          productId: product.id,
-          shopId: product.shopId,
-        },
-      });
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const orderSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
+      const orderNumber = `ORD-${dateStr}-${orderSuffix}`;
+      const collectionPassCode = `CLP-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
-      if (!inventory) {
-        throw new ValidationError("No inventory record found for this product.");
+      // 2. Resolve optional variant price/SKU & reserve inventory atomically (race-safe)
+      const selectedAttrsObj =
+        input.selectedAttributes && typeof input.selectedAttributes === "object"
+          ? (input.selectedAttributes as Record<string, unknown>)
+          : {};
+      const selectedVariantId =
+        typeof selectedAttrsObj.variantId === "string" ? selectedAttrsObj.variantId : null;
+      let effectiveSku = product.sku || null;
+      let effectiveUnitPrice = unitPrice;
+      if (selectedVariantId) {
+        const variant = await tx.productVariant.findFirst({
+          where: { id: selectedVariantId, productId: product.id, shopId: product.shopId, isActive: true },
+        });
+        if (!variant) {
+          throw new ValidationError("Selected product variant is no longer available.");
+        }
+        if (variant.sku) effectiveSku = variant.sku;
+        if (variant.priceInr && Number(variant.priceInr) > 0) {
+          effectiveUnitPrice = Number(variant.priceInr);
+        }
       }
+      const effectiveTotalPrice = effectiveUnitPrice * input.quantity;
 
-      const availableQuantity = inventory.quantityOnHand - inventory.quantityReserved;
-      if (availableQuantity < input.quantity) {
-        throw new ValidationError(
-          `Insufficient stock available. Only ${availableQuantity} piece(s) available.`
-        );
-      }
-
-      // Reserve inventory atomically
-      await tx.productInventory.update({
-        where: { id: inventory.id },
-        data: {
-          quantityReserved: { increment: input.quantity },
-        },
+      await reserveInventoryAtomic(tx, {
+        shopId: product.shopId,
+        productId: product.id,
+        productTitle: product.title,
+        variantId: selectedVariantId,
+        quantity: input.quantity,
+        referenceCode: orderNumber,
+        actorId: session.user.id,
+        currentAvailabilityStatus: product.availabilityStatus,
       });
 
       // 3. Resolve fulfilment method & delivery details
@@ -600,7 +620,7 @@ export async function checkoutProductAction(
         const shippingResult = await calculateOrderShipping({
           shopId: product.shopId,
           destinationPincode: resolvedAddress.postalCode,
-          orderSubtotal: totalPrice,
+          orderSubtotal: effectiveTotalPrice,
           items: [
             {
               weightGrams: product.grossWeight ? Number(product.grossWeight) : null,
@@ -651,13 +671,10 @@ export async function checkoutProductAction(
         }
       }
 
-      const totalOrderAmount = totalPrice + shippingAmount;
-
-      // Generate order number and collection pass code
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-      const orderSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
-      const orderNumber = `ORD-${dateStr}-${orderSuffix}`;
-      const collectionPassCode = `CLP-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const totalOrderAmount = effectiveTotalPrice + shippingAmount;
+      const reservedUntil = new Date(
+        Date.now() + CHECKOUT_RESERVATION_TTL_MINUTES * 60 * 1000
+      );
 
       // 4. Create Order
       const newOrder = await tx.order.create({
@@ -667,13 +684,15 @@ export async function checkoutProductAction(
           shopId: product.shopId,
           status: "pending_payment",
           currency: priceSnapshot.currency || "INR",
-          subtotalAmount: totalPrice,
+          subtotalAmount: effectiveTotalPrice,
           taxAmount: 0.00,
           discountAmount: 0.00,
           shippingAmount,
           totalAmount: totalOrderAmount,
           paymentStatus: "unpaid",
           fulfilmentType,
+          deliverySpeed: fulfilmentType === "home_delivery" ? "standard" : "collection",
+          reservedUntil,
           branchId,
           customerName: session.profile?.displayName || "Valued Customer",
           customerEmail: session.user.email || "",
@@ -688,16 +707,16 @@ export async function checkoutProductAction(
               productId: product.id,
               priceSnapshotId: priceSnapshot.id,
               productName: product.title,
-              sku: product.sku || null,
+              sku: effectiveSku,
               metalType: priceSnapshot.metalType,
               purityCode: priceSnapshot.purityCode,
               netWeightGrams: product.netWeight ? Number(product.netWeight) : null,
               grossWeightGrams: product.grossWeight ? Number(product.grossWeight) : null,
               selectedAttributes: input.selectedAttributes as object,
               priceBreakdown: (priceSnapshot.breakdownJson as object) || {},
-              unitPrice,
+              unitPrice: effectiveUnitPrice,
               quantity: input.quantity,
-              totalPrice,
+              totalPrice: effectiveTotalPrice,
             },
           },
           statusHistory: {
@@ -717,26 +736,6 @@ export async function checkoutProductAction(
           payments: true,
           deliveryDetails: true,
           shipments: { include: { events: true } },
-        },
-      });
-
-      // 5. Record InventoryMovement
-      await tx.inventoryMovement.create({
-        data: {
-          shopId: product.shopId,
-          productId: product.id,
-          inventoryItemId: inventory.id,
-          branchId: inventory.branchId,
-          movementType: "order_reservation",
-          quantityDelta: 0,
-          reservedDelta: input.quantity,
-          beforeOnHand: inventory.quantityOnHand,
-          afterOnHand: inventory.quantityOnHand,
-          beforeReserved: inventory.quantityReserved,
-          afterReserved: inventory.quantityReserved + input.quantity,
-          reason: `Stock reserved for order ${orderNumber}`,
-          referenceCode: orderNumber,
-          actorId: session.user.id,
         },
       });
 
@@ -844,50 +843,54 @@ export async function checkoutMultiVendorAction(
         const shop = firstItem.product.shop;
         const fulfilmentType = firstItem.item.fulfilmentType || "in_store_collection";
 
+        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+        const orderSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
+        const orderNumber = `ORD-${dateStr}-${orderSuffix}`;
+        const collectionPassCode = `CLP-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
         let shopSubtotal = 0;
         const lineItemsToCreate = [];
-        const inventoryReservationsToLog: Array<{
-          productId: string;
-          inventoryId: string;
-          branchId: string | null;
-          quantity: number;
-          beforeOnHand: number;
-          beforeReserved: number;
-        }> = [];
         const shippingItemsPayload: Array<{ weightGrams: number | null; quantity: number }> = [];
 
         for (const { item, product } of shopItems) {
           const { priceSnapshot, unitPrice } = await validateAndResolveCheckoutPricing(tx, product);
-          const lineTotal = unitPrice * item.quantity;
+          const itemAttrs =
+            item.selectedAttributes && typeof item.selectedAttributes === "object"
+              ? (item.selectedAttributes as Record<string, unknown>)
+              : {};
+          const selectedVariantId =
+            typeof itemAttrs.variantId === "string" ? itemAttrs.variantId : null;
+          let effectiveSku = product.sku || null;
+          let effectiveUnitPrice = unitPrice;
+          if (selectedVariantId) {
+            const variant = await tx.productVariant.findFirst({
+              where: { id: selectedVariantId, productId: product.id, shopId, isActive: true },
+            });
+            if (!variant) {
+              throw new ValidationError(`Selected option for '${product.title}' is unavailable.`);
+            }
+            if (variant.sku) effectiveSku = variant.sku;
+            if (variant.priceInr && Number(variant.priceInr) > 0) {
+              effectiveUnitPrice = Number(variant.priceInr);
+            }
+          }
+
+          const lineTotal = effectiveUnitPrice * item.quantity;
           shopSubtotal += lineTotal;
           shippingItemsPayload.push({
             weightGrams: product.grossWeight ? Number(product.grossWeight) : null,
             quantity: item.quantity,
           });
 
-          const inventory = await tx.productInventory.findFirst({
-            where: { productId: product.id, shopId },
-          });
-          if (!inventory) {
-            throw new ValidationError(`No inventory record found for '${product.title}'.`);
-          }
-          const available = inventory.quantityOnHand - inventory.quantityReserved;
-          if (available < item.quantity) {
-            throw new ValidationError(`Insufficient stock for '${product.title}'. Only ${available} available.`);
-          }
-
-          await tx.productInventory.update({
-            where: { id: inventory.id },
-            data: { quantityReserved: { increment: item.quantity } },
-          });
-
-          inventoryReservationsToLog.push({
+          await reserveInventoryAtomic(tx, {
+            shopId,
             productId: product.id,
-            inventoryId: inventory.id,
-            branchId: inventory.branchId,
+            productTitle: product.title,
+            variantId: selectedVariantId,
             quantity: item.quantity,
-            beforeOnHand: inventory.quantityOnHand,
-            beforeReserved: inventory.quantityReserved,
+            referenceCode: orderNumber,
+            actorId: session.user.id,
+            currentAvailabilityStatus: product.availabilityStatus,
           });
 
           lineItemsToCreate.push({
@@ -895,14 +898,14 @@ export async function checkoutMultiVendorAction(
             productId: product.id,
             priceSnapshotId: priceSnapshot.id,
             productName: product.title,
-            sku: product.sku || null,
+            sku: effectiveSku,
             metalType: priceSnapshot.metalType,
             purityCode: priceSnapshot.purityCode,
             netWeightGrams: product.netWeight ? Number(product.netWeight) : null,
             grossWeightGrams: product.grossWeight ? Number(product.grossWeight) : null,
             selectedAttributes: item.selectedAttributes as object,
             priceBreakdown: (priceSnapshot.breakdownJson as object) || {},
-            unitPrice,
+            unitPrice: effectiveUnitPrice,
             quantity: item.quantity,
             totalPrice: lineTotal,
           });
@@ -994,10 +997,9 @@ export async function checkoutMultiVendorAction(
           }
         }
 
-        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-        const orderSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
-        const orderNumber = `ORD-${dateStr}-${orderSuffix}`;
-        const collectionPassCode = `CLP-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+        const reservedUntil = new Date(
+          Date.now() + CHECKOUT_RESERVATION_TTL_MINUTES * 60 * 1000
+        );
 
         const shopOrder = await tx.order.create({
           data: {
@@ -1014,6 +1016,8 @@ export async function checkoutMultiVendorAction(
             totalAmount: shopSubtotal + shippingAmount,
             paymentStatus: "unpaid",
             fulfilmentType,
+            deliverySpeed: fulfilmentType === "home_delivery" ? "standard" : "collection",
+            reservedUntil,
             branchId,
             customerName: session.profile?.displayName || "Valued Customer",
             customerEmail: session.user.email || "",
@@ -1041,27 +1045,6 @@ export async function checkoutMultiVendorAction(
             shipments: { include: { events: true } },
           },
         });
-
-        for (const resLog of inventoryReservationsToLog) {
-          await tx.inventoryMovement.create({
-            data: {
-              shopId,
-              productId: resLog.productId,
-              inventoryItemId: resLog.inventoryId,
-              branchId: resLog.branchId,
-              movementType: "order_reservation",
-              quantityDelta: 0,
-              reservedDelta: resLog.quantity,
-              beforeOnHand: resLog.beforeOnHand,
-              afterOnHand: resLog.beforeOnHand,
-              beforeReserved: resLog.beforeReserved,
-              afterReserved: resLog.beforeReserved + resLog.quantity,
-              reason: `Stock reserved for multi-vendor order ${orderNumber}`,
-              referenceCode: orderNumber,
-              actorId: session.user.id,
-            },
-          });
-        }
 
         results.push(shopOrder);
       }
@@ -1510,40 +1493,15 @@ export async function updateSellerOrderStatusAction(
         },
       });
 
-      // If cancelling, release reserved inventory
+      // If cancelling, release or restock inventory only if shipment is not dispatched/delivered without return
       if (input.toStatus === "cancelled") {
-        for (const item of res.items) {
-          if (item.productId) {
-            const inv = await tx.productInventory.findFirst({
-              where: { productId: item.productId, shopId },
-            });
-            if (inv && inv.quantityReserved >= item.quantity) {
-              await tx.productInventory.update({
-                where: { id: inv.id },
-                data: { quantityReserved: { decrement: item.quantity } },
-              });
-
-              await tx.inventoryMovement.create({
-                data: {
-                  shopId,
-                  productId: item.productId,
-                  inventoryItemId: inv.id,
-                  branchId: inv.branchId,
-                  movementType: "order_cancellation_release",
-                  quantityDelta: 0,
-                  reservedDelta: -item.quantity,
-                  beforeOnHand: inv.quantityOnHand,
-                  afterOnHand: inv.quantityOnHand,
-                  beforeReserved: inv.quantityReserved,
-                  afterReserved: inv.quantityReserved - item.quantity,
-                  reason: `Released reserved stock on order ${res.orderNumber} cancellation`,
-                  referenceCode: res.orderNumber,
-                  actorId: session.user.id,
-                },
-              });
-            }
-          }
-        }
+        await restockCancelledOrderInventory(tx, {
+          orderId: res.id,
+          shopId,
+          orderNumber: res.orderNumber,
+          actorId: session.user.id,
+          reason: `Released or restocked stock on order ${res.orderNumber} cancellation`,
+        });
       }
 
       return res;
@@ -1799,39 +1757,13 @@ export async function requestOrderCancellationAction(
           },
         });
 
-        // Release inventory reservation
-        for (const item of order.items) {
-          if (item.productId) {
-            const inv = await tx.productInventory.findFirst({
-              where: { productId: item.productId, shopId: order.shopId },
-            });
-            if (inv && inv.quantityReserved >= item.quantity) {
-              await tx.productInventory.update({
-                where: { id: inv.id },
-                data: { quantityReserved: { decrement: item.quantity } },
-              });
-
-              await tx.inventoryMovement.create({
-                data: {
-                  shopId: order.shopId,
-                  productId: item.productId,
-                  inventoryItemId: inv.id,
-                  branchId: inv.branchId,
-                  movementType: "order_cancellation_release",
-                  quantityDelta: 0,
-                  reservedDelta: -item.quantity,
-                  beforeOnHand: inv.quantityOnHand,
-                  afterOnHand: inv.quantityOnHand,
-                  beforeReserved: inv.quantityReserved,
-                  afterReserved: inv.quantityReserved - item.quantity,
-                  reason: `Released stock on customer order cancellation ${order.orderNumber}`,
-                  referenceCode: order.orderNumber,
-                  actorId: session.user.id,
-                },
-              });
-            }
-          }
-        }
+        await restockCancelledOrderInventory(tx, {
+          orderId: order.id,
+          shopId: order.shopId,
+          orderNumber: order.orderNumber,
+          actorId: session.user.id,
+          reason: `Released stock on customer order cancellation ${order.orderNumber}`,
+        });
       });
 
       return successResponse({
@@ -2100,39 +2032,13 @@ export async function reviewOrderCancellationRequestAction(
           },
         });
 
-        // Release inventory
-        for (const item of req.order.items) {
-          if (item.productId) {
-            const inv = await tx.productInventory.findFirst({
-              where: { productId: item.productId, shopId: req.shopId },
-            });
-            if (inv && inv.quantityReserved >= item.quantity) {
-              await tx.productInventory.update({
-                where: { id: inv.id },
-                data: { quantityReserved: { decrement: item.quantity } },
-              });
-
-              await tx.inventoryMovement.create({
-                data: {
-                  shopId: req.shopId,
-                  productId: item.productId,
-                  inventoryItemId: inv.id,
-                  branchId: inv.branchId,
-                  movementType: "order_cancellation_release",
-                  quantityDelta: 0,
-                  reservedDelta: -item.quantity,
-                  beforeOnHand: inv.quantityOnHand,
-                  afterOnHand: inv.quantityOnHand,
-                  beforeReserved: inv.quantityReserved,
-                  afterReserved: inv.quantityReserved - item.quantity,
-                  reason: `Released stock on admin cancellation approval for order ${req.order.orderNumber}`,
-                  referenceCode: req.order.orderNumber,
-                  actorId: session.user.id,
-                },
-              });
-            }
-          }
-        }
+        await restockCancelledOrderInventory(tx, {
+          orderId: req.order.id,
+          shopId: req.shopId,
+          orderNumber: req.order.orderNumber,
+          actorId: session.user.id,
+          reason: `Released/restocked inventory on admin cancellation approval (${req.order.orderNumber})`,
+        });
       }
     });
 

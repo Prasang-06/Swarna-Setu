@@ -9,6 +9,7 @@ import {
   type ProductPurchaseModeSchema,
 } from "./schemas";
 import { normalizeFulfilmentOption, normalizePurchaseMode } from "./purchasing";
+import { normalizeProductMaterial } from "./materials";
 import {
   matchImagesToCatalogueTargets,
   type ImageMatchSummary,
@@ -261,7 +262,20 @@ function normalizeHeader(header: string): string {
     case "fixedprice":
     case "unitprice":
     case "inrprice":
+    case "priceinr":
       return "price";
+    case "compareatprice":
+    case "mrp":
+    case "originalprice":
+      return "compareAtPrice";
+    case "lowstockthreshold":
+    case "lowstock":
+    case "minstock":
+      return "lowStockThreshold";
+    case "samedayeligible":
+    case "sameday":
+    case "samedaydelivery":
+      return "sameDayEligible";
     case "pricingmode":
     case "pricemode":
       return "pricingMode";
@@ -771,11 +785,59 @@ export function validateParsedCatalogueRecords(
         mergedMetadata.customisationAvailable = customCheck.value;
       }
 
+      let parsedCompareAtPrice: number | null = null;
+      if (rec.compareAtPrice !== undefined && rec.compareAtPrice.trim() !== "") {
+        const strippedCompare = rec.compareAtPrice.replace(/[₹,\s]/g, "");
+        const cmpNum = Number(strippedCompare);
+        if (Number.isFinite(cmpNum) && cmpNum > 0) {
+          parsedCompareAtPrice = Math.round(cmpNum * 100) / 100;
+        }
+      }
+      if (
+        parsedCompareAtPrice !== null &&
+        parsedPrice !== null &&
+        parsedCompareAtPrice <= parsedPrice
+      ) {
+        rowSpecificErrors.push({
+          rowIndex,
+          field: "compareAtPrice",
+          error: "Compare At Price must be greater than Selling Price.",
+          rawValue: rec.compareAtPrice,
+          sku: normalizedSku ?? rec.sku ?? null,
+          title: rec.title,
+        });
+      }
+
+      let parsedLowStockThreshold: number | undefined = undefined;
+      if (rec.lowStockThreshold !== undefined && rec.lowStockThreshold.trim() !== "") {
+        const thr = Number(rec.lowStockThreshold.trim());
+        if (Number.isInteger(thr) && thr >= 0 && thr <= 10000) {
+          parsedLowStockThreshold = thr;
+        }
+      }
+
+      const rawSameDay = rec.sameDayEligible?.trim().toLowerCase();
+      const parsedSameDay =
+        rawSameDay === "yes" || rawSameDay === "true" || rawSameDay === "1";
+
+      const resolvedMat =
+        normalizeProductMaterial(rec.metalType) ??
+        (metalClassification !== "unknown"
+          ? normalizeProductMaterial(metalClassification)
+          : null);
+
       stagedRecords.push({
         ...parseResult.data,
         sku: skuCheck.normalized ?? undefined,
         stockMode: modeTracking.stockMode,
         trackInventory: modeTracking.trackInventory,
+        materialType: resolvedMat,
+        compareAtPrice: parsedCompareAtPrice,
+        fixedPriceInr: parsedPrice,
+        sameDayEligible: parsedSameDay,
+        lowStockThreshold: parsedLowStockThreshold,
+        styleTags: rec.designStyle?.trim() ? [rec.designStyle.trim()] : [],
+        occasionTags: rec.occasion?.trim() ? [rec.occasion.trim()] : [],
         metadata: mergedMetadata,
         previewId: `prev_${idx}_${rowIndex}`,
         rowIndex,

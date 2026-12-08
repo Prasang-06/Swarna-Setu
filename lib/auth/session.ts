@@ -183,8 +183,8 @@ export async function getCurrentSession(): Promise<AppSession | null> {
       } catch (upsertErr) {
         console.error("[SESSION] Failed to auto-provision missing profile in session:", upsertErr);
       }
-    } else {
-      // Enrich placeholder display name if provider metadata gives full name
+    } else if (activeProfile.accountStatus === "active") {
+      // Only enrich missing/placeholder fields on active profiles; never overwrite verified data or touch suspended profiles
       const meta = user.user_metadata || {};
       const googleName = (meta.full_name as string) || (meta.name as string);
       const googleAvatar = (meta.avatar_url as string) || (meta.picture as string);

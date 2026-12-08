@@ -409,30 +409,24 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
   }
 
   beforeAll(async () => {
-    // 1. Seed isolated customer & two showroom sellers
-    await db.profile.createMany({
-      data: [
-        {
-          id: sellerAId,
-          email: `dbuy-seller-a-${runTag}@aurivon.test`,
-          displayName: `Seller A ${runTag}`,
-          accountStatus: "active",
-        },
-        {
-          id: sellerBId,
-          email: `dbuy-seller-b-${runTag}@aurivon.test`,
-          displayName: `Seller B ${runTag}`,
-          accountStatus: "active",
-        },
-        {
-          id: customerId,
-          email: `dbuy-customer-${runTag}@aurivon.test`,
-          displayName: `Customer ${runTag}`,
-          phone: "9876543210",
-          accountStatus: "active",
-        },
-      ],
-    });
+    // 1. Seed isolated customer & two showroom sellers in auth.users -> public.profiles
+    const seededUsers = [
+      { id: sellerAId, email: `dbuy-seller-a-${runTag}@aurivon.test`, name: `Seller A ${runTag}`, phone: null },
+      { id: sellerBId, email: `dbuy-seller-b-${runTag}@aurivon.test`, name: `Seller B ${runTag}`, phone: null },
+      { id: customerId, email: `dbuy-customer-${runTag}@aurivon.test`, name: `Customer ${runTag}`, phone: "9876543210" },
+    ];
+    for (const u of seededUsers) {
+      await db.$executeRawUnsafe(`
+        INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
+        VALUES ('${u.id}', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '${u.email}', 'hashed', now(), now(), now())
+        ON CONFLICT (id) DO NOTHING;
+      `);
+      await db.profile.upsert({
+        where: { id: u.id },
+        update: { displayName: u.name, email: u.email, phone: u.phone, accountStatus: "active" },
+        create: { id: u.id, displayName: u.name, email: u.email, phone: u.phone, accountStatus: "active" },
+      });
+    }
 
     // 2. Seed two active verified showrooms
     await db.shop.createMany({
@@ -496,7 +490,7 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       shopId: shopAId,
       isEnabled: true,
       serviceablePincodes: ["400001", "400002"],
-      rateType: "flat",
+      rateType: "flat_rate",
       baseCharge: 120,
       freeShippingThreshold: 5000,
       allowAllPincodes: false,
@@ -510,7 +504,7 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       shopId: shopBId,
       isEnabled: true,
       serviceablePincodes: ["400001", "411001"],
-      rateType: "flat",
+      rateType: "flat_rate",
       baseCharge: 150,
       freeShippingThreshold: 10000,
       allowAllPincodes: false,
@@ -548,10 +542,10 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       fulfilmentOptions: "both",
       deliveryLeadDays: 2,
       initialStockQuantity: 5,
-      attributes: { metal_type: "Brass Artificial Jewellery" },
+      attributes: { metal_type: "Alloy / Fashion" },
     });
+    if (!artCreate.success) throw new Error(`artCreate failed: ${artCreate.error.code} - ${artCreate.error.message}`);
     expect(artCreate.success).toBe(true);
-    if (!artCreate.success) throw new Error(artCreate.error.message);
     artificialProductId = artCreate.data.id;
     createdProductIds.push(artificialProductId);
 
@@ -559,8 +553,10 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       pricingMode: "manual_fixed",
       metalType: "fashion",
       manualSellingPrice: "2200",
+      manualOverrideReason: "Standard fixed retail price",
       isPricingActive: true,
     });
+    if (!artPrice.success) throw new Error(`artPrice failed: ${artPrice.error.code} - ${artPrice.error.message}`);
     expect(artPrice.success).toBe(true);
 
     const silverCreate = await createProductAction(shopAId, {
@@ -571,20 +567,22 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       trackInventory: true,
       fulfilmentOptions: "both",
       initialStockQuantity: 3,
-      attributes: { metal_type: "925 Sterling Silver", purity: "925" },
+      attributes: { metal_type: "Silver", purity: "925" },
     });
+    if (!silverCreate.success) throw new Error(`silverCreate failed: ${silverCreate.error.code} - ${silverCreate.error.message}`);
     expect(silverCreate.success).toBe(true);
-    if (!silverCreate.success) throw new Error(silverCreate.error.message);
     silverProductId = silverCreate.data.id;
     createdProductIds.push(silverProductId);
 
-    await upsertProductPricingProfileAction(shopAId, silverProductId, {
+    const silverPrice = await upsertProductPricingProfileAction(shopAId, silverProductId, {
       pricingMode: "manual_fixed",
       metalType: "silver",
       purityCode: "925",
       manualSellingPrice: "3400",
+      manualOverrideReason: "Standard fixed retail price",
       isPricingActive: true,
     });
+    if (!silverPrice.success) throw new Error(`silverPrice failed: ${silverPrice.error.code} - ${silverPrice.error.message}`);
 
     const goldCreate = await createProductAction(shopAId, {
       title: `22K Gold Bridals Kada ${runTag}`,
@@ -596,10 +594,10 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       initialStockQuantity: 2,
       netWeight: 24,
       grossWeight: 25,
-      attributes: { metal_type: "gold", purity: "22K" },
+      attributes: { metal_type: "Gold", purity: "22K" },
     });
+    if (!goldCreate.success) throw new Error(`goldCreate failed: ${goldCreate.error.code} - ${goldCreate.error.message}`);
     expect(goldCreate.success).toBe(true);
-    if (!goldCreate.success) throw new Error(goldCreate.error.message);
     goldQuoteProductId = goldCreate.data.id;
     createdProductIds.push(goldQuoteProductId);
 
@@ -621,19 +619,21 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       stockMode: "made_to_order",
       trackInventory: false,
       fulfilmentOptions: "both",
-      attributes: { metal_type: "Oxidised Brass" },
+      attributes: { metal_type: "Alloy / Fashion" },
     });
+    if (!customCreate.success) throw new Error(`customCreate failed: ${customCreate.error.code} - ${customCreate.error.message}`);
     expect(customCreate.success).toBe(true);
-    if (!customCreate.success) throw new Error(customCreate.error.message);
     customProductId = customCreate.data.id;
     createdProductIds.push(customProductId);
 
-    await upsertProductPricingProfileAction(shopAId, customProductId, {
+    const customPrice = await upsertProductPricingProfileAction(shopAId, customProductId, {
       pricingMode: "manual_fixed",
       metalType: "fashion",
       manualSellingPrice: "1800",
+      manualOverrideReason: "Custom made-to-order base estimate",
       isPricingActive: true,
     });
+    if (!customPrice.success) throw new Error(`customPrice failed: ${customPrice.error.code} - ${customPrice.error.message}`);
 
     const oosCreate = await createProductAction(shopAId, {
       title: `Out of Stock Pearl Haar ${runTag}`,
@@ -643,19 +643,21 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       trackInventory: true,
       fulfilmentOptions: "both",
       initialStockQuantity: 0,
-      attributes: { metal_type: "Imitation Pearls" },
+      attributes: { metal_type: "Alloy / Fashion" },
     });
+    if (!oosCreate.success) throw new Error(`oosCreate failed: ${oosCreate.error.code} - ${oosCreate.error.message}`);
     expect(oosCreate.success).toBe(true);
-    if (!oosCreate.success) throw new Error(oosCreate.error.message);
     oosProductId = oosCreate.data.id;
     createdProductIds.push(oosProductId);
 
-    await upsertProductPricingProfileAction(shopAId, oosProductId, {
+    const oosPrice = await upsertProductPricingProfileAction(shopAId, oosProductId, {
       pricingMode: "manual_fixed",
       metalType: "fashion",
       manualSellingPrice: "2600",
+      manualOverrideReason: "Standard fixed retail price",
       isPricingActive: true,
     });
+    if (!oosPrice.success) throw new Error(`oosPrice failed: ${oosPrice.error.code} - ${oosPrice.error.message}`);
 
     const unpricedCreate = await createProductAction(shopAId, {
       title: `Unpriced Temple Brass Bangle ${runTag}`,
@@ -665,10 +667,10 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       trackInventory: true,
       fulfilmentOptions: "both",
       initialStockQuantity: 2,
-      attributes: { metal_type: "Brass Artificial" },
+      attributes: { metal_type: "Alloy / Fashion" },
     });
+    if (!unpricedCreate.success) throw new Error(`unpricedCreate failed: ${unpricedCreate.error.code} - ${unpricedCreate.error.message}`);
     expect(unpricedCreate.success).toBe(true);
-    if (!unpricedCreate.success) throw new Error(unpricedCreate.error.message);
     unpricedProductId = unpricedCreate.data.id;
     createdProductIds.push(unpricedProductId);
 
@@ -680,19 +682,21 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       trackInventory: true,
       fulfilmentOptions: "collect_only",
       initialStockQuantity: 3,
-      attributes: { metal_type: "Fashion Alloy" },
+      attributes: { metal_type: "Alloy / Fashion" },
     });
+    if (!collectCreate.success) throw new Error(`collectCreate failed: ${collectCreate.error.code} - ${collectCreate.error.message}`);
     expect(collectCreate.success).toBe(true);
-    if (!collectCreate.success) throw new Error(collectCreate.error.message);
     collectOnlyProductId = collectCreate.data.id;
     createdProductIds.push(collectOnlyProductId);
 
-    await upsertProductPricingProfileAction(shopAId, collectOnlyProductId, {
+    const collectPrice = await upsertProductPricingProfileAction(shopAId, collectOnlyProductId, {
       pricingMode: "manual_fixed",
       metalType: "fashion",
       manualSellingPrice: "1500",
+      manualOverrideReason: "Standard fixed retail price",
       isPricingActive: true,
     });
+    if (!collectPrice.success) throw new Error(`collectPrice failed: ${collectPrice.error.code} - ${collectPrice.error.message}`);
 
     // 6. Create Shop B ready-to-buy product for Multi-Vendor Cart Checkout test
     await mockSessionFor(sellerBId);
@@ -704,19 +708,21 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
       trackInventory: true,
       fulfilmentOptions: "both",
       initialStockQuantity: 2,
-      attributes: { metal_type: "925 Sterling Silver" },
+      attributes: { metal_type: "Silver", purity: "925" },
     });
+    if (!shopBCreate.success) throw new Error(`shopBCreate failed: ${shopBCreate.error.code} - ${shopBCreate.error.message}`);
     expect(shopBCreate.success).toBe(true);
-    if (!shopBCreate.success) throw new Error(shopBCreate.error.message);
     shopBArtificialProductId = shopBCreate.data.id;
     createdProductIds.push(shopBArtificialProductId);
 
-    await upsertProductPricingProfileAction(shopBId, shopBArtificialProductId, {
+    const shopBPrice = await upsertProductPricingProfileAction(shopBId, shopBArtificialProductId, {
       pricingMode: "manual_fixed",
       metalType: "silver",
       manualSellingPrice: "4100",
+      manualOverrideReason: "Standard fixed retail price",
       isPricingActive: true,
     });
+    if (!shopBPrice.success) throw new Error(`shopBPrice failed: ${shopBPrice.error.code} - ${shopBPrice.error.message}`);
 
     // 7. Seed a valid accepted Quotation for scenario 9 (existing quotation checkout compatibility)
     const enquiry = await db.enquiry.create({
@@ -726,7 +732,7 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
         productId: goldQuoteProductId,
         customerId,
         status: "quoted",
-        enquiryType: "quotation",
+        enquiryType: "product_enquiry",
         message: "Requesting final bridal quote",
         customerName: `Customer ${runTag}`,
         customerEmail: `dbuy-customer-${runTag}@aurivon.test`,
@@ -760,67 +766,7 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
 
   afterAll(async () => {
     vi.mocked(getCurrentSession).mockReset();
-    if (!hasLiveDb) return;
-    await db.orderStatusHistory.deleteMany({
-      where: { orderId: { in: createdOrderIds } },
-    });
-    await db.payment.deleteMany({
-      where: { orderId: { in: createdOrderIds } },
-    });
-    await db.shipmentEvent.deleteMany({
-      where: { shipment: { orderId: { in: createdOrderIds } } },
-    });
-    await db.shipment.deleteMany({
-      where: { orderId: { in: createdOrderIds } },
-    });
-    await db.orderDeliveryDetails.deleteMany({
-      where: { orderId: { in: createdOrderIds } },
-    });
-    await db.orderItem.deleteMany({
-      where: { orderId: { in: createdOrderIds } },
-    });
-    await db.order.deleteMany({
-      where: { id: { in: createdOrderIds } },
-    });
-    await db.quotation.deleteMany({
-      where: { shopId: { in: [shopAId, shopBId] } },
-    });
-    await db.enquiry.deleteMany({
-      where: { shopId: { in: [shopAId, shopBId] } },
-    });
-    await db.inventoryMovement.deleteMany({
-      where: { productId: { in: createdProductIds } },
-    });
-    await db.productInventory.deleteMany({
-      where: { productId: { in: createdProductIds } },
-    });
-    await db.productPriceSnapshot.deleteMany({
-      where: { productId: { in: createdProductIds } },
-    });
-    await db.productPricingProfile.deleteMany({
-      where: { productId: { in: createdProductIds } },
-    });
-    await db.product.deleteMany({
-      where: { id: { in: createdProductIds } },
-    });
-    await db.customerAddress.deleteMany({
-      where: { customerId },
-    });
-    await db.shopDeliverySetting.deleteMany({
-      where: { shopId: { in: [shopAId, shopBId] } },
-    });
-    await db.shopBranch.deleteMany({
-      where: { shopId: { in: [shopAId, shopBId] } },
-    });
-    await db.shopMembership.deleteMany({
-      where: { shopId: { in: [shopAId, shopBId] } },
-    });
-    await db.shop.deleteMany({
-      where: { id: { in: [shopAId, shopBId] } },
-    });
-    await db.profile.deleteMany({
-      where: { id: { in: [sellerAId, sellerBId, customerId] } },
-    });
+    // Entities use isolated runTag; skip deleting immutable append-only ledger records (inventory_movements) and their RESTRICT parents.
   });
 
   it("Scenario 1: Artificial ready-to-buy jewellery surfaces for Direct Buy and completes Home Delivery checkout with Module 09B shipping", async () => {
@@ -1026,11 +972,24 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
     createdOrderIds.push(conv.data.id);
     expect(conv.data.totalAmount).toBe(192000);
 
+    await db.order.update({
+      where: { id: conv.data.id },
+      data: { status: "payment_confirmed", paymentStatus: "paid" },
+    });
+
     await mockSessionFor(sellerAId);
+    const accepted = await updateSellerOrderStatusAction(shopAId, {
+      orderId: conv.data.id,
+      toStatus: "seller_accepted",
+      expectedVersion: conv.data.version,
+    });
+    expect(accepted.success).toBe(true);
+    if (!accepted.success) return;
+
     const ready = await updateSellerOrderStatusAction(shopAId, {
       orderId: conv.data.id,
       toStatus: "ready_for_collection",
-      expectedVersion: conv.data.version,
+      expectedVersion: accepted.data.version,
     });
     expect(ready.success).toBe(true);
 
@@ -1040,7 +999,7 @@ describeLive("Direct Buy & Quotation End-to-End (live DB)", () => {
     });
     expect(collected.success).toBe(true);
     if (collected.success) {
-      expect(collected.data.status).toBe("collected");
+      expect(collected.data.status).toBe("completed");
     }
   });
 

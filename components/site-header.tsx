@@ -34,8 +34,9 @@ import { CartDrawer } from "./cart-drawer";
 import { SavedDrawer } from "./saved-drawer";
 import { JewelleryImage } from "./ui/jewellery-image";
 import { getSessionSummaryAction, signOutAction, type SessionSummary } from "@/actions/auth";
-import { getSearchSuggestionsAction } from "@/actions/discovery";
+import { getSearchSuggestionsAction, getPublicAnnouncementConfigAction } from "@/actions/discovery";
 import { getTaxonomyTreeAction } from "@/actions/taxonomy";
+import { DEFAULT_ANNOUNCEMENT_ITEMS } from "@/lib/discovery/merchandising-config";
 import {
   SESSION_UPDATED_EVENT,
   emitSessionUpdated,
@@ -83,6 +84,8 @@ export function SiteHeader() {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [signInMenuOpen, setSignInMenuOpen] = useState(false);
   const [announcementIdx, setAnnouncementIdx] = useState(0);
+  const [announcementEnabled, setAnnouncementEnabled] = useState(true);
+  const [announcementItems, setAnnouncementItems] = useState(DEFAULT_ANNOUNCEMENT_ITEMS);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -100,11 +103,28 @@ export function SiteHeader() {
   const searchSeqRef = useRef(0);
 
   useEffect(() => {
+    let active = true;
+    getPublicAnnouncementConfigAction()
+      .then((res) => {
+        if (!active || !res.success) return;
+        setAnnouncementEnabled(res.data.enabled);
+        if (res.data.items.length > 0) {
+          setAnnouncementItems(res.data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!announcementEnabled || announcementItems.length <= 1) return;
     const timer = window.setInterval(() => {
-      setAnnouncementIdx((prev) => (prev + 1) % 3);
+      setAnnouncementIdx((prev) => (prev + 1) % announcementItems.length);
     }, 4500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [announcementEnabled, announcementItems.length]);
 
   useEffect(() => {
     if (mobileSearchOpen) {
@@ -545,11 +565,10 @@ export function SiteHeader() {
     );
   };
 
-  const mobileAnnouncements = [
-    "Verified Nagpur Jewellery Showrooms",
-    "Direct Buy & Showroom Quotations",
-    "Verified Inspection & Secure Delivery",
-  ];
+  const activeAnnouncementList =
+    announcementItems.length > 0 ? announcementItems : DEFAULT_ANNOUNCEMENT_ITEMS;
+  const currentMobileAnnouncement =
+    activeAnnouncementList[announcementIdx % activeAnnouncementList.length];
 
   return (
     <>
@@ -557,31 +576,52 @@ export function SiteHeader() {
         Skip to main content
       </a>
 
-      <div className="announcement-strip">
-        <div className="container-wide announcement-inner announcement-desktop">
-          <div className="announcement-badges">
-            <span className="announcement-badge">
-              <ShieldCheck size={12} /> Verified Nagpur Jewellery Showrooms
-            </span>
-            <span className="announcement-divider">·</span>
-            <span>Direct Buy &amp; Showroom Quotations</span>
-            <span className="announcement-divider">·</span>
-            <span>Verified Inspection &amp; Secure Delivery</span>
+      {announcementEnabled && (
+        <div className="announcement-strip">
+          <div className="container-wide announcement-inner announcement-desktop">
+            <div className="announcement-badges">
+              {activeAnnouncementList.slice(0, 3).map((item, idx) => (
+                <span key={`${item.text}-${idx}`} style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                  {idx > 0 && <span className="announcement-divider">·</span>}
+                  {item.href ? (
+                    <Link
+                      href={item.href}
+                      className={idx === 0 ? "announcement-badge" : "announcement-link"}
+                    >
+                      {idx === 0 && <ShieldCheck size={12} aria-hidden="true" />}
+                      <span>{item.text}</span>
+                    </Link>
+                  ) : (
+                    <span className={idx === 0 ? "announcement-badge" : ""}>
+                      {idx === 0 && <ShieldCheck size={12} aria-hidden="true" />}
+                      <span>{item.text}</span>
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+            <Link href="/shops" className="announcement-location">
+              <MapPin size={11} aria-hidden="true" /> Verified Nagpur Showrooms
+            </Link>
           </div>
-          <div className="announcement-location">
-            <MapPin size={11} /> Nagpur Pilot Marketplace
+          <div className="container-wide announcement-mobile" aria-live="polite">
+            {currentMobileAnnouncement.href ? (
+              <Link href={currentMobileAnnouncement.href} className="announcement-badge announcement-mobile-msg">
+                <ShieldCheck size={12} aria-hidden="true" />
+                <span>{currentMobileAnnouncement.text}</span>
+              </Link>
+            ) : (
+              <span className="announcement-badge announcement-mobile-msg">
+                <ShieldCheck size={12} aria-hidden="true" />
+                <span>{currentMobileAnnouncement.text}</span>
+              </span>
+            )}
+            <Link href="/shops" className="announcement-location">
+              <MapPin size={11} aria-hidden="true" /> Nagpur
+            </Link>
           </div>
         </div>
-        <div className="container-wide announcement-mobile" aria-live="polite">
-          <span className="announcement-badge announcement-mobile-msg">
-            <ShieldCheck size={12} aria-hidden="true" />
-            <span>{mobileAnnouncements[announcementIdx]}</span>
-          </span>
-          <span className="announcement-location">
-            <MapPin size={11} aria-hidden="true" /> Nagpur
-          </span>
-        </div>
-      </div>
+      )}
 
       <header className="site-header">
         <div className="site-header-main container-wide">
@@ -834,6 +874,49 @@ export function SiteHeader() {
             </button>
           </div>
         </div>
+
+        {/* Always-accessible compact mobile search bar (below 820px), hidden on auth & checkout focus screens */}
+        {!["/login", "/register", "/forgot-password", "/reset-password", "/checkout", "/customer/login", "/customer/register"].some((p) =>
+          pathname?.startsWith(p)
+        ) && (
+          <div className="mobile-quick-search-bar">
+            <form onSubmit={handleSearchSubmit} className="container-wide">
+              <div className={`search-field ${searchFocused ? "is-focused" : ""}`}>
+                <button
+                  type="submit"
+                  className="search-icon-btn"
+                  aria-label="Search"
+                  title="Search jewellery and showrooms"
+                >
+                  <Search size={15} className="search-icon" />
+                </button>
+                <input
+                  type="search"
+                  autoComplete="off"
+                  placeholder={SEARCH_INPUT_PLACEHOLDER}
+                  value={searchQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Search rings, necklaces, earrings, jewellers"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="search-clear-btn"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSuggestions(EMPTY_SUGGESTIONS);
+                    }}
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              {searchFocused && renderSearchDropdown()}
+            </form>
+          </div>
+        )}
 
         {mobileSearchOpen && (
           <div className="mobile-search-panel">

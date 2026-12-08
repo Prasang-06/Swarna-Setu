@@ -18,7 +18,11 @@ import {
   NotFoundError,
   ValidationError,
 } from "@/lib/errors/app-error";
-import { mapDatabaseError } from "@/lib/errors/db-error-mapper";
+import {
+  AUTH_SERVICE_UNAVAILABLE_MESSAGE,
+  isSupabaseServiceUnavailableError,
+  mapDatabaseError,
+} from "@/lib/errors/db-error-mapper";
 import { logger } from "@/lib/logger";
 import {
   assertHoneypotClean,
@@ -355,6 +359,9 @@ export async function startJewellerOnboardingAction(
     });
 
     if (error) {
+      if (isSupabaseServiceUnavailableError(error)) {
+        throw new AppError(AUTH_SERVICE_UNAVAILABLE_MESSAGE, "AUTH_SERVICE_UNAVAILABLE", 503);
+      }
       if (/already registered/i.test(error.message)) {
         throw new ConflictError(
           "An account with this business email address already exists.",

@@ -35,6 +35,14 @@ import {
   type ProductPurchaseMode,
 } from "@/lib/catalogue/purchasing";
 import {
+  normalizeProductMaterial,
+  type ProductMaterialType,
+} from "@/lib/catalogue/materials";
+import {
+  replaceProductVariants,
+  syncManualFixedPriceForProduct,
+} from "@/lib/catalogue/variants-pricing-sync";
+import {
   hasValidImageMagicBytes,
   isOwnedProductMediaObjectPath,
   validateProductImageAttachment,
@@ -239,6 +247,22 @@ async function generateUniqueDuplicateSku(
   return SKU_FORMAT_REGEX.test(fallback) ? fallback : null;
 }
 
+export interface SerializedProductVariant {
+  id: string;
+  productId: string;
+  sku: string | null;
+  title: string;
+  optionName: string | null;
+  optionValue: string;
+  priceInr: number | null;
+  compareAtPrice: number | null;
+  grossWeight: number | null;
+  isDefault: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  inStock?: boolean;
+}
+
 /**
  * Serializes Prisma Product entity into a plain JSON object safe for
  * Next.js Server Action boundary transmission.
@@ -262,6 +286,16 @@ export interface SerializedProduct {
   maxDeliveryRadiusKm?: number | null;
   purchaseMode?: ProductPurchaseMode | null;
   customisationAvailable?: boolean | null;
+  materialType?: ProductMaterialType | null;
+  compareAtPrice?: number | null;
+  fixedPriceInr?: number | null;
+  sameDayEligible?: boolean;
+  prepTimeMinutes?: number | null;
+  isFeatured?: boolean;
+  featuredRank?: number | null;
+  styleTags?: string[];
+  occasionTags?: string[];
+  variants?: SerializedProductVariant[];
   inStock?: boolean;
   hasInventoryRecord?: boolean;
   publishedAt?: string | null;
@@ -301,6 +335,7 @@ export interface SerializedProduct {
     contactPhone?: string | null;
     contactEmail?: string | null;
     deliveryEnabled?: boolean;
+    sameDayConfigured?: boolean;
   };
 }
 
@@ -364,6 +399,20 @@ type InventoryRowWithBranch = ProductInventory & {
 
 type ProductWithRelations = Product & {
   images?: ProductImage[];
+  variants?: Array<{
+    id: string;
+    productId: string;
+    sku: string | null;
+    title: string;
+    optionName: string | null;
+    optionValue: string;
+    priceInr: Prisma.Decimal | null;
+    compareAtPrice: Prisma.Decimal | null;
+    grossWeight: Prisma.Decimal | null;
+    isDefault: boolean;
+    isActive: boolean;
+    sortOrder: number;
+  }>;
   category?: {
     id: string;
     name: string;
@@ -484,11 +533,25 @@ function serializeProduct(
   }
 
   const rawMeta = (product.metadata as Record<string, unknown> | null) ?? {};
-  const explicitPurchaseMode = normalizePurchaseMode(rawMeta.purchaseMode);
+  const explicitPurchaseMode = normalizePurchaseMode(
+    product.purchaseMode ?? rawMeta.purchaseMode
+  );
   const customisationAvailable =
-    typeof rawMeta.customisationAvailable === "boolean"
-      ? rawMeta.customisationAvailable
-      : null;
+    typeof product.customisable === "boolean"
+      ? product.customisable
+      : typeof rawMeta.customisationAvailable === "boolean"
+        ? rawMeta.customisationAvailable
+        : null;
+  const materialType =
+    normalizeProductMaterial(product.materialType) ??
+    normalizeProductMaterial(product.pricingProfile?.metalType) ??
+    normalizeProductMaterial((product.attributes as Record<string, unknown> | null)?.metalType);
+  const styleTags = Array.isArray(product.styleTags)
+    ? (product.styleTags as unknown[]).filter((t): t is string => typeof t === "string")
+    : [];
+  const occasionTags = Array.isArray(product.occasionTags)
+    ? (product.occasionTags as unknown[]).filter((t): t is string => typeof t === "string")
+    : [];
   const hasInventoryRows = Array.isArray(product.inventoryItems);
   const hasInventoryRecord = hasInventoryRows ? product.inventoryItems!.length > 0 : undefined;
   const inStock = hasInventoryRows
@@ -525,6 +588,31 @@ function serializeProduct(
     ...(options.publicOnly ? {} : { maxDeliveryRadiusKm: product.maxDeliveryRadiusKm ?? null }),
     purchaseMode: explicitPurchaseMode,
     customisationAvailable,
+    materialType,
+    compareAtPrice: product.compareAtPrice ? Number(product.compareAtPrice) : null,
+    fixedPriceInr: product.fixedPriceInr ? Number(product.fixedPriceInr) : null,
+    sameDayEligible: Boolean(product.sameDayEligible),
+    prepTimeMinutes: product.prepTimeMinutes ?? null,
+    isFeatured: Boolean(product.isFeatured),
+    featuredRank: product.featuredRank ?? null,
+    styleTags,
+    occasionTags,
+    variants: (product.variants ?? [])
+      .filter((v) => v.isActive)
+      .map((v) => ({
+        id: v.id,
+        productId: v.productId,
+        sku: v.sku,
+        title: v.title,
+        optionName: v.optionName,
+        optionValue: v.optionValue,
+        priceInr: v.priceInr ? Number(v.priceInr) : null,
+        compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
+        grossWeight: v.grossWeight ? Number(v.grossWeight) : null,
+        isDefault: v.isDefault,
+        isActive: v.isActive,
+        sortOrder: v.sortOrder,
+      })),
     ...(inStock !== undefined ? { inStock } : {}),
     ...(hasInventoryRecord !== undefined ? { hasInventoryRecord } : {}),
     ...(options.publicOnly
@@ -713,6 +801,15 @@ export async function createProductAction(
       maxDeliveryRadiusKm,
       purchaseMode,
       customisationAvailable,
+      materialType,
+      compareAtPrice,
+      fixedPriceInr,
+      sameDayEligible,
+      prepTimeMinutes,
+      styleTags,
+      occasionTags,
+      lowStockThreshold,
+      variants,
       initialStockQuantity,
       statusReason,
       attributes,
@@ -873,6 +970,31 @@ export async function createProductAction(
       }
     }
 
+    const resolvedMaterialType = normalizeProductMaterial(
+      materialType ??
+        (typeof attributes?.metalType === "string" ? attributes.metalType : null) ??
+        null
+    );
+
+    if (
+      compareAtPrice !== undefined &&
+      compareAtPrice !== null &&
+      fixedPriceInr !== undefined &&
+      fixedPriceInr !== null &&
+      compareAtPrice <= fixedPriceInr
+    ) {
+      throw new ValidationError(
+        "Compare-at price must be greater than selling price.",
+        [
+          {
+            field: "compareAtPrice",
+            code: "INVALID_COMPARE_AT_PRICE",
+            message: "Compare-at price must exceed fixed selling price.",
+          },
+        ]
+      );
+    }
+
     const effectiveAvailFinal =
       modeTracking.trackInventory && initialStockQuantity === 0
         ? "out_of_stock"
@@ -902,6 +1024,21 @@ export async function createProductAction(
           fulfilmentOptions,
           deliveryLeadDays: deliveryLeadDays ?? null,
           maxDeliveryRadiusKm: maxDeliveryRadiusKm ?? null,
+          materialType: resolvedMaterialType,
+          purchaseMode: purchaseMode ?? null,
+          compareAtPrice:
+            compareAtPrice !== undefined && compareAtPrice !== null
+              ? new Prisma.Decimal(compareAtPrice.toFixed(2))
+              : null,
+          fixedPriceInr:
+            fixedPriceInr !== undefined && fixedPriceInr !== null
+              ? new Prisma.Decimal(fixedPriceInr.toFixed(2))
+              : null,
+          sameDayEligible: Boolean(sameDayEligible),
+          prepTimeMinutes: prepTimeMinutes ?? null,
+          customisable: Boolean(customisationAvailable),
+          styleTags: (styleTags ?? []) as Prisma.InputJsonValue,
+          occasionTags: (occasionTags ?? []) as Prisma.InputJsonValue,
           publishedAt: lifecycleTimestamps.publishedAt,
           inactiveAt: lifecycleTimestamps.inactiveAt,
           archivedAt: lifecycleTimestamps.archivedAt,
@@ -919,15 +1056,47 @@ export async function createProductAction(
       await persistValidatedAttributeValues(tx, created.id, attrValidation);
 
       if (
+        fixedPriceInr !== undefined &&
+        fixedPriceInr !== null &&
+        fixedPriceInr > 0 &&
+        purchaseMode !== "quote_only"
+      ) {
+        await syncManualFixedPriceForProduct(tx, {
+          productId: created.id,
+          shopId,
+          actorId: session.user.id,
+          fixedPriceInr,
+          materialType: resolvedMaterialType,
+        });
+      }
+
+      const primaryBranch = await tx.shopBranch.findFirst({
+        where: { shopId, status: "active" },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        select: { id: true },
+      });
+
+      const resolvedThreshold =
+        lowStockThreshold !== undefined && lowStockThreshold !== null
+          ? lowStockThreshold
+          : policy.lowStockThresholdDefault;
+
+      if (variants && variants.length > 0) {
+        await replaceProductVariants(tx, {
+          productId: created.id,
+          shopId,
+          actorId: session.user.id,
+          variants,
+          defaultLowStockThreshold: resolvedThreshold,
+          branchId: primaryBranch?.id ?? null,
+        });
+      }
+
+      if (
         modeTracking.trackInventory &&
         initialStockQuantity !== undefined &&
         initialStockQuantity !== null
       ) {
-        const primaryBranch = await tx.shopBranch.findFirst({
-          where: { shopId, status: "active" },
-          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-          select: { id: true },
-        });
         const inv = await tx.productInventory.create({
           data: {
             shopId,
@@ -935,7 +1104,7 @@ export async function createProductAction(
             branchId: primaryBranch?.id ?? null,
             quantityOnHand: initialStockQuantity,
             quantityReserved: 0,
-            lowStockThreshold: policy.lowStockThresholdDefault,
+            lowStockThreshold: resolvedThreshold,
           },
         });
         if (initialStockQuantity > 0) {
@@ -983,7 +1152,10 @@ export async function createProductAction(
         include: {
           category: { select: { id: true, name: true, slug: true, parentId: true, taxonomyLevel: true } },
           images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }] },
+          variants: { where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
           attributeValues: PRODUCT_ATTRIBUTE_VALUES_INCLUDE,
+          pricingProfile: true,
+          priceSnapshots: { where: { isCurrent: true }, take: 1 },
           inventoryItems: { include: { branch: { select: { id: true, name: true, status: true } } } },
         },
       });
@@ -1265,6 +1437,65 @@ export async function updateProductAction(
       }
 
       if (data.pricing !== undefined) updateData.pricing = data.pricing as Prisma.InputJsonValue;
+      if (data.materialType !== undefined) {
+        updateData.materialType = data.materialType ? normalizeProductMaterial(data.materialType) : null;
+      }
+      if (data.purchaseMode !== undefined) {
+        updateData.purchaseMode = data.purchaseMode ?? null;
+      }
+      if (data.customisationAvailable !== undefined) {
+        updateData.customisable = Boolean(data.customisationAvailable);
+      }
+      if (data.compareAtPrice !== undefined) {
+        updateData.compareAtPrice =
+          data.compareAtPrice !== null
+            ? new Prisma.Decimal(Number(data.compareAtPrice).toFixed(2))
+            : null;
+      }
+      if (data.fixedPriceInr !== undefined) {
+        updateData.fixedPriceInr =
+          data.fixedPriceInr !== null
+            ? new Prisma.Decimal(Number(data.fixedPriceInr).toFixed(2))
+            : null;
+      }
+      if (data.sameDayEligible !== undefined) {
+        updateData.sameDayEligible = data.sameDayEligible;
+      }
+      if (data.prepTimeMinutes !== undefined) {
+        updateData.prepTimeMinutes = data.prepTimeMinutes ?? null;
+      }
+      if (data.styleTags !== undefined) {
+        updateData.styleTags = data.styleTags as Prisma.InputJsonValue;
+      }
+      if (data.occasionTags !== undefined) {
+        updateData.occasionTags = data.occasionTags as Prisma.InputJsonValue;
+      }
+
+      const nextEffectiveFixedPrice =
+        data.fixedPriceInr !== undefined
+          ? data.fixedPriceInr
+          : existing.fixedPriceInr !== null
+            ? Number(existing.fixedPriceInr)
+            : null;
+      const nextEffectiveCompareAt =
+        data.compareAtPrice !== undefined
+          ? data.compareAtPrice
+          : existing.compareAtPrice !== null
+            ? Number(existing.compareAtPrice)
+            : null;
+      if (
+        nextEffectiveCompareAt !== null &&
+        nextEffectiveFixedPrice !== null &&
+        nextEffectiveCompareAt <= nextEffectiveFixedPrice
+      ) {
+        throw new ValidationError("Compare-at price must be greater than selling price.", [
+          {
+            field: "compareAtPrice",
+            code: "INVALID_COMPARE_AT_PRICE",
+            message: "Compare-at price must exceed selling price.",
+          },
+        ]);
+      }
       if (
         data.metadata !== undefined ||
         data.purchaseMode !== undefined ||
@@ -1341,12 +1572,45 @@ export async function updateProductAction(
         updateData.attributes = data.attributes as Prisma.InputJsonValue;
       }
 
+      if (
+        data.fixedPriceInr !== undefined &&
+        data.fixedPriceInr !== null &&
+        data.fixedPriceInr > 0 &&
+        data.purchaseMode !== "quote_only"
+      ) {
+        await syncManualFixedPriceForProduct(tx, {
+          productId,
+          shopId,
+          actorId: session.user.id,
+          fixedPriceInr: data.fixedPriceInr,
+          materialType: data.materialType ?? existing.materialType,
+          reason: "Updated fixed INR price via product form",
+        });
+      }
+
+      if (data.variants !== undefined) {
+        const primaryBranch = await tx.shopBranch.findFirst({
+          where: { shopId, status: "active" },
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        await replaceProductVariants(tx, {
+          productId,
+          shopId,
+          actorId: session.user.id,
+          variants: data.variants,
+          defaultLowStockThreshold: data.lowStockThreshold ?? policy.lowStockThresholdDefault,
+          branchId: primaryBranch?.id ?? null,
+        });
+      }
+
       const saved = await tx.product.update({
         where: { id: productId },
         data: updateData,
         include: {
           category: { select: { id: true, name: true, slug: true, parentId: true, taxonomyLevel: true } },
           images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }] },
+          variants: { where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
           attributeValues: PRODUCT_ATTRIBUTE_VALUES_INCLUDE,
           pricingProfile: true,
           priceSnapshots: {
@@ -2920,6 +3184,10 @@ export async function listShopProductsAction(
           images: {
             orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
           },
+          variants: {
+            where: { isActive: true },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          },
           attributeValues: PRODUCT_ATTRIBUTE_VALUES_INCLUDE,
           pricingProfile: true,
           priceSnapshots: {
@@ -3014,6 +3282,10 @@ export async function getPublicProductByIdAction(
           category: { select: { id: true, name: true, slug: true, parentId: true, taxonomyLevel: true } },
           images: {
             orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+          },
+          variants: {
+            where: { isActive: true },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
           },
           attributeValues: PRODUCT_ATTRIBUTE_VALUES_INCLUDE,
           pricingProfile: {
@@ -3502,6 +3774,20 @@ async function persistBulkStagedProductBatch(params: {
           stockMode: modeTracking.stockMode,
           trackInventory: modeTracking.trackInventory,
           fulfilmentOptions: normalizeFulfilmentOption(rec.fulfilmentOptions),
+          materialType: rec.materialType ?? null,
+          purchaseMode: rec.purchaseMode ?? null,
+          compareAtPrice:
+            rec.compareAtPrice != null ? new Prisma.Decimal(rec.compareAtPrice) : null,
+          fixedPriceInr:
+            rec.fixedPriceInr != null
+              ? new Prisma.Decimal(rec.fixedPriceInr)
+              : rec.price != null
+                ? new Prisma.Decimal(rec.price)
+                : null,
+          sameDayEligible: Boolean(rec.sameDayEligible),
+          customisable: Boolean(rec.customisationAvailable),
+          styleTags: (rec.styleTags ?? []) as Prisma.InputJsonValue,
+          occasionTags: (rec.occasionTags ?? []) as Prisma.InputJsonValue,
           publishedAt: ts.publishedAt,
           inactiveAt: ts.inactiveAt,
           archivedAt: ts.archivedAt,
@@ -3571,7 +3857,7 @@ async function persistBulkStagedProductBatch(params: {
             branchId: primaryBranchId,
             quantityOnHand: rec.initialStockQuantity,
             quantityReserved: 0,
-            lowStockThreshold: policy.lowStockThresholdDefault,
+            lowStockThreshold: rec.lowStockThreshold ?? policy.lowStockThresholdDefault,
           },
         });
 

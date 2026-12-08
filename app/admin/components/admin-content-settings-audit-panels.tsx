@@ -1316,6 +1316,22 @@ export function AdminPlatformSettingsPanel({ onToast, onMutated }: PanelCallback
               </button>
             </div>
             <form onSubmit={handleSaveSetting} className="space-y-3 text-xs">
+              {settingModal.key === "homepage.merchandising" && (
+                <div
+                  className="rounded-lg border p-3 text-[11px] space-y-1.5"
+                  style={{ background: "var(--gold-subtle)", borderColor: "var(--line)" }}
+                >
+                  <p className="font-semibold" style={{ color: "var(--gold-dark)" }}>
+                    Homepage Campaign &amp; Merchandising Keys
+                  </p>
+                  <p style={{ color: "var(--ink-secondary)" }}>
+                    Supports section flags (<code>showCategorySection</code>, <code>showCollectionsSection</code>, <code>showOccasionsSection</code>, <code>showCampaignsSection</code>, <code>showAssuranceSection</code>), <code>announcementEnabled</code> + <code>announcementItems</code>, <code>heroSlides</code> (<code>desktopImageUrl</code>, <code>mobileImageUrl</code>, <code>heading</code>, <code>ctaHref</code>), and <code>editorialCampaigns</code>.
+                  </p>
+                  <p className="font-mono text-[10px]" style={{ color: "var(--muted)" }}>
+                    Owned campaign assets: /images/campaigns/hero-bridal-desktop.jpg · hero-bridal-mobile.jpg · hero-everyday-desktop.jpg · hero-everyday-mobile.jpg · campaign-gifting.jpg · campaign-minimal.jpg · campaign-heritage.jpg
+                  </p>
+                </div>
+              )}
               <div>
                 <label htmlFor="setting-json" className="block font-semibold mb-1">
                   Policy JSON Value

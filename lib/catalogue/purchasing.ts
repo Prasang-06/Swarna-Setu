@@ -1,5 +1,11 @@
 import type { SerializedProduct } from "@/actions/catalogue";
 import { getProductAttribute } from "./formatters";
+import {
+  isFashionCategoryMaterial,
+  normalizeProductMaterial,
+  resolveCompareAtDiscount,
+  type CompareAtDiscountInfo,
+} from "./materials";
 
 export type ProductPurchaseMode = "direct_buy" | "quote_only" | "both";
 export type ProductFulfilmentOption = "collect_only" | "deliver_only" | "both";
@@ -15,6 +21,7 @@ export interface PurchasePolicyResolution {
   isUnavailableStatus: boolean;
   hasConfirmedPrice: boolean;
   unitPrice: number | null;
+  compareAtDiscount: CompareAtDiscountInfo | null;
   currency: string;
   supportsCollection: boolean;
   supportsDelivery: boolean;
@@ -103,9 +110,19 @@ export function normalizeFulfilmentOption(raw: unknown): ProductFulfilmentOption
 export function isGoldMaterialProduct(
   product: Pick<
     SerializedProduct,
-    "title" | "description" | "attributes" | "typedAttributes" | "pricingSummary" | "category" | "taxonomy"
+    "title" | "description" | "attributes" | "typedAttributes" | "pricingSummary" | "category" | "taxonomy" | "materialType"
   >
 ): boolean {
+  const canonicalMaterial = normalizeProductMaterial(product.materialType);
+  if (canonicalMaterial) {
+    if (canonicalMaterial === "gold") {
+      return true;
+    }
+    if (isFashionCategoryMaterial(canonicalMaterial)) {
+      return false;
+    }
+  }
+
   const metalFromPricing = product.pricingSummary?.metalType?.toLowerCase();
   if (metalFromPricing === "fashion" || metalFromPricing === "silver" || metalFromPricing === "other") {
     return false;
@@ -208,9 +225,15 @@ export function resolveProductPurchasePolicy(
   const rawPrice =
     ps && ps.pricingMode !== "quote_only" && !(ps.isRateUnavailable && !ps.isManualPrice)
       ? Number(ps.estimatedTotal)
-      : NaN;
+      : product.fixedPriceInr !== null && product.fixedPriceInr !== undefined
+        ? Number(product.fixedPriceInr)
+        : NaN;
   const unitPrice = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : null;
   const hasConfirmedPrice = unitPrice !== null;
+  const compareAtDiscount = resolveCompareAtDiscount(
+    unitPrice,
+    product.compareAtPrice ?? null
+  );
 
   const explicitPurchaseMode = normalizePurchaseMode(
     product.purchaseMode ??
@@ -247,6 +270,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: true,
       hasConfirmedPrice,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -268,6 +292,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: false,
       hasConfirmedPrice,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -294,6 +319,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: true,
       hasConfirmedPrice,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -315,6 +341,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: false,
       hasConfirmedPrice: false,
       unitPrice: null,
+      compareAtDiscount: null,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -340,6 +367,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: false,
       hasConfirmedPrice,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection: false,
       supportsDelivery: false,
@@ -363,6 +391,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: false,
       hasConfirmedPrice: true,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -384,6 +413,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: false,
       hasConfirmedPrice: true,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -405,6 +435,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: false,
       hasConfirmedPrice: true,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -427,6 +458,7 @@ export function resolveProductPurchasePolicy(
       isUnavailableStatus: false,
       hasConfirmedPrice: true,
       unitPrice,
+      compareAtDiscount,
       currency,
       supportsCollection,
       supportsDelivery,
@@ -449,6 +481,7 @@ export function resolveProductPurchasePolicy(
     isUnavailableStatus: false,
     hasConfirmedPrice: true,
     unitPrice,
+    compareAtDiscount,
     currency,
     supportsCollection,
     supportsDelivery,

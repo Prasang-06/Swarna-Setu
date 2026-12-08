@@ -29,6 +29,11 @@ import {
   executeInventoryAdjustment,
   serializeInventoryItem,
 } from "@/lib/inventory/service";
+import {
+  getLowStockAlerts,
+  releaseExpiredOrderReservations,
+  type LowStockAlertItem,
+} from "@/lib/inventory/atomic";
 import type {
   CatalogueInventoryPolicyConfig,
   InventoryMovementDTO,
@@ -635,6 +640,60 @@ export async function updateProductInventorySettingsAction(
       };
     });
 
+    return successResponse(result);
+  } catch (error) {
+    if (error instanceof AppError) {
+      return errorResponse(error.code, error.message, error.issues);
+    }
+    const mapped = mapDatabaseError(error);
+    return errorResponse(mapped.code, mapped.message, mapped.issues);
+  }
+}
+
+export async function getShopLowStockAlertsAction(
+  shopId: string
+): Promise<ActionResponse<LowStockAlertItem[]>> {
+  try {
+    if (!UUID_REGEX.test(shopId)) {
+      throw new ValidationError("Valid shop ID required.");
+    }
+    await assertOperationPermission(shopId, "inventory.read");
+    const alerts = await getLowStockAlerts({ shopId, limit: 100 });
+    return successResponse(alerts);
+  } catch (error) {
+    if (error instanceof AppError) {
+      return errorResponse(error.code, error.message, error.issues);
+    }
+    const mapped = mapDatabaseError(error);
+    return errorResponse(mapped.code, mapped.message, mapped.issues);
+  }
+}
+
+export async function getAdminLowStockAlertsAction(): Promise<
+  ActionResponse<LowStockAlertItem[]>
+> {
+  try {
+    await assertPlatformPermission("catalogue.manage");
+    const alerts = await getLowStockAlerts({ limit: 120 });
+    return successResponse(alerts);
+  } catch (error) {
+    if (error instanceof AppError) {
+      return errorResponse(error.code, error.message, error.issues);
+    }
+    const mapped = mapDatabaseError(error);
+    return errorResponse(mapped.code, mapped.message, mapped.issues);
+  }
+}
+
+export async function releaseExpiredOrderReservationsAction(): Promise<
+  ActionResponse<{ releasedOrderCount: number; releasedOrderIds: string[] }>
+> {
+  try {
+    const { session } = await assertPlatformPermission("orders.manage");
+    const result = await releaseExpiredOrderReservations({
+      actorId: session.user.id,
+      maxBatch: 100,
+    });
     return successResponse(result);
   } catch (error) {
     if (error instanceof AppError) {

@@ -146,10 +146,12 @@ model Shop {
   website            String?
   verificationStatus String   @default("not_submitted") @map("verification_status")
   sellingStatus      String   @default("pending") @map("selling_status")
-  deliveryEnabled    Boolean  @default(false) @map("delivery_enabled")
+  deliveryEnabled       Boolean  @default(false) @map("delivery_enabled")
   deliveryMinOrderValue Decimal? @map("delivery_min_order_value") @db.Decimal(12, 2)
   deliveryMaxOrderValue Decimal? @map("delivery_max_order_value") @db.Decimal(12, 2)
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  isFeatured            Boolean  @default(false) @map("is_featured")
+  featuredRank          Int?     @map("featured_rank")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   memberships   ShopMembership[]
@@ -184,6 +186,7 @@ model Shop {
   analyticsEvents        AnalyticsEvent[]
   deliverySettings       ShopDeliverySetting?
   shipments              Shipment[]
+  productVariants        ProductVariant[]
 
   @@map("shops")
 }
@@ -419,6 +422,17 @@ model Product {
   fulfilmentOptions    String    @default("collect_only") @map("fulfilment_options")
   deliveryLeadDays     Int?      @map("delivery_lead_days")
   maxDeliveryRadiusKm  Int?      @map("max_delivery_radius_km")
+  materialType         String?   @map("material_type")
+  purchaseMode         String?   @map("purchase_mode")
+  compareAtPrice       Decimal?  @map("compare_at_price") @db.Decimal(12, 2)
+  fixedPriceInr        Decimal?  @map("fixed_price_inr") @db.Decimal(12, 2)
+  sameDayEligible      Boolean   @default(false) @map("same_day_eligible")
+  prepTimeMinutes      Int?      @map("prep_time_minutes")
+  customisable         Boolean   @default(false)
+  isFeatured           Boolean   @default(false) @map("is_featured")
+  featuredRank         Int?      @map("featured_rank")
+  styleTags            Json      @default("[]") @map("style_tags")
+  occasionTags         Json      @default("[]") @map("occasion_tags")
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
@@ -437,6 +451,7 @@ model Product {
   recentlyViewedBy   CustomerRecentlyViewed[]
   orderItems         OrderItem[]
   analyticsEvents    AnalyticsEvent[]
+  variants           ProductVariant[]
 
   @@unique([shopId, id], map: "uq_products_shop_id_id")
   @@index([shopId])
@@ -463,6 +478,33 @@ model ProductImage {
   @@index([productId])
   @@index([sortOrder])
   @@map("product_images")
+}
+
+model ProductVariant {
+  id             String    @id @default(uuid()) @db.Uuid
+  productId      String    @map("product_id") @db.Uuid
+  shopId         String    @map("shop_id") @db.Uuid
+  sku            String?
+  title          String
+  optionName     String?   @map("option_name")
+  optionValue    String    @map("option_value")
+  priceInr       Decimal?  @map("price_inr") @db.Decimal(12, 2)
+  compareAtPrice Decimal?  @map("compare_at_price") @db.Decimal(12, 2)
+  grossWeight    Decimal?  @map("gross_weight") @db.Decimal(10, 3)
+  isDefault      Boolean   @default(false) @map("is_default")
+  isActive       Boolean   @default(true) @map("is_active")
+  sortOrder      Int       @default(0) @map("sort_order")
+  metadata       Json      @default("{}")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  product        Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop           Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  inventoryItems ProductInventory[]
+
+  @@index([productId, isActive, sortOrder], map: "idx_product_variants_product")
+  @@index([shopId], map: "idx_product_variants_shop")
+  @@map("product_variants")
 }
 
 // -----------------------------------------------------------------------------
@@ -920,27 +962,32 @@ model ProductAttributeValue {
 // -----------------------------------------------------------------------------
 
 model ProductInventory {
-  id                String   @id @default(uuid()) @db.Uuid
-  shopId            String   @map("shop_id") @db.Uuid
-  productId         String   @map("product_id") @db.Uuid
-  branchId          String?  @map("branch_id") @db.Uuid
-  quantityOnHand    Int      @default(0) @map("quantity_on_hand")
-  quantityReserved  Int      @default(0) @map("quantity_reserved")
-  quantityAvailable Int      @default(dbgenerated()) @map("quantity_available")
-  lowStockThreshold Int?     @map("low_stock_threshold")
-  binLocation       String?  @map("bin_location")
-  updatedBy         String?  @map("updated_by") @db.Uuid
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  id                String    @id @default(uuid()) @db.Uuid
+  shopId            String    @map("shop_id") @db.Uuid
+  productId         String    @map("product_id") @db.Uuid
+  branchId          String?   @map("branch_id") @db.Uuid
+  variantId         String?   @map("variant_id") @db.Uuid
+  quantityOnHand    Int       @default(0) @map("quantity_on_hand")
+  quantityReserved  Int       @default(0) @map("quantity_reserved")
+  quantitySold      Int       @default(0) @map("quantity_sold")
+  quantityAvailable Int       @default(dbgenerated()) @map("quantity_available")
+  lowStockThreshold Int?      @map("low_stock_threshold")
+  binLocation       String?   @map("bin_location")
+  lastRestockedAt   DateTime? @map("last_restocked_at") @db.Timestamptz()
+  updatedBy         String?   @map("updated_by") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   shop      Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
   product   Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
   branch    ShopBranch?         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  variant   ProductVariant?     @relation(fields: [variantId], references: [id], onDelete: Cascade)
   updater   Profile?            @relation("InventoryUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
   movements InventoryMovement[]
 
   @@index([shopId, productId], map: "idx_product_inventory_shop_product")
   @@index([shopId, branchId], map: "idx_product_inventory_shop_branch")
+  @@index([variantId], map: "idx_product_inventory_variant")
   @@map("product_inventory")
 }
 
@@ -1296,8 +1343,12 @@ model Order {
   cancelledAt        DateTime? @map("cancelled_at") @db.Timestamptz()
   collectionPassCode String    @unique @map("collection_pass_code")
   collectedAt        DateTime? @map("collected_at") @db.Timestamptz()
-  collectedByStaffId String?   @map("collected_by_staff_id") @db.Uuid
-  idempotencyKey     String?   @unique @map("idempotency_key")
+  collectedByStaffId   String?   @map("collected_by_staff_id") @db.Uuid
+  reservedUntil        DateTime? @map("reserved_until") @db.Timestamptz()
+  deliverySpeed        String    @default("standard") @map("delivery_speed")
+  inventoryCommittedAt DateTime? @map("inventory_committed_at") @db.Timestamptz()
+  inventoryReleasedAt  DateTime? @map("inventory_released_at") @db.Timestamptz()
+  idempotencyKey       String?   @unique @map("idempotency_key")
   version            Int       @default(1)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
@@ -1768,12 +1819,40 @@ model ShopDeliverySetting {
   allowAllPincodes      Boolean   @default(false) @map("allow_all_pincodes")
   handlingDays          Int       @default(2) @map("handling_days")
   courierPartner        String?   @default("manual_dispatch") @map("courier_partner")
+  city                  String    @default("Nagpur")
+  originPincode         String?   @map("origin_pincode")
+  sameDayEnabled        Boolean   @default(false) @map("same_day_enabled")
+  sameDayCutoffTime     String?   @default("16:00") @map("same_day_cutoff_time")
+  sameDayFee            Decimal?  @map("same_day_fee") @db.Decimal(12, 2)
+  sameDayFreeThreshold  Decimal?  @map("same_day_free_threshold") @db.Decimal(12, 2)
+  sameDayPrepMinutes    Int       @default(90) @map("same_day_prep_minutes")
+  maxDeliveryDistanceKm Decimal?  @map("max_delivery_distance_km") @db.Decimal(6, 2)
+  sameDayPincodes       Json      @default("[]") @map("same_day_pincodes")
+  deliverySuspended     Boolean   @default(false) @map("delivery_suspended")
+  suspensionReason      String?   @map("suspension_reason")
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   shop                  Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@map("shop_delivery_settings")
+}
+
+model DeliveryZone {
+  id               String   @id @default(uuid()) @db.Uuid
+  city             String   @default("Nagpur")
+  zoneName         String   @map("zone_name")
+  zoneCode         String   @unique @map("zone_code")
+  pincodes         Json     @default("[]")
+  sameDaySupported Boolean  @default(false) @map("same_day_supported")
+  isActive         Boolean  @default(true) @map("is_active")
+  maxRadiusKm      Decimal? @map("max_radius_km") @db.Decimal(6, 2)
+  notes            String?
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@index([city, isActive], map: "idx_delivery_zones_city_active")
+  @@map("delivery_zones")
 }
 
 model Shipment {

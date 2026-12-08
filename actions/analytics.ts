@@ -138,7 +138,7 @@ export async function recordAnalyticsEventAction(
       message: "Too many analytics events.",
     });
 
-    const session = await getCurrentSession().catch(() => null);
+    const session = await Promise.resolve(getCurrentSession()).catch(() => null);
     const success = await trackAnalyticsEvent({
       ...parsed.data,
       userId: session?.user?.id ?? null,

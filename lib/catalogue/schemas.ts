@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PRODUCT_MATERIAL_TYPES } from "./materials";
 
 /**
  * Policy-Configurable Validation Schemas for Jewellery Product Catalogue (Module 05A + 05B).
@@ -142,6 +143,38 @@ const attributeEntryInputSchema = z.union([
   }),
 ]);
 
+export const productMaterialEnum = z.enum(PRODUCT_MATERIAL_TYPES);
+export type ProductMaterialSchema = z.infer<typeof productMaterialEnum>;
+
+export const productVariantInputSchema = z.object({
+  id: z.string().uuid().optional(),
+  sku: z.string().trim().max(64).optional().nullable(),
+  title: z.string().trim().min(1, "Variant title is required.").max(120),
+  optionName: z.string().trim().max(60).optional().nullable(),
+  optionValue: z.string().trim().min(1, "Variant option value is required.").max(80),
+  priceInr: z
+    .number({ invalid_type_error: "Variant price must be a valid number." })
+    .positive("Variant price must be greater than zero.")
+    .optional()
+    .nullable(),
+  compareAtPrice: z
+    .number({ invalid_type_error: "Variant compare-at price must be a valid number." })
+    .positive("Variant compare-at price must be greater than zero.")
+    .optional()
+    .nullable(),
+  grossWeight: z
+    .number()
+    .positive("Variant weight must be greater than zero.")
+    .optional()
+    .nullable(),
+  stockQuantity: z.number().int().min(0).max(100000).optional().nullable(),
+  isDefault: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(999).default(0),
+});
+
+export type ProductVariantInput = z.infer<typeof productVariantInputSchema>;
+
 export const productCreateSchema = z.object({
   title: z
     .string({ required_error: "Product title is required." })
@@ -170,6 +203,23 @@ export const productCreateSchema = z.object({
   maxDeliveryRadiusKm: z.number().int().min(1).max(5000).optional().nullable(),
   purchaseMode: productPurchaseModeEnum.optional().nullable(),
   customisationAvailable: z.boolean().optional().nullable(),
+  materialType: productMaterialEnum.optional().nullable(),
+  compareAtPrice: z
+    .number({ invalid_type_error: "Compare-at price must be a valid number." })
+    .positive("Compare-at price must be greater than zero.")
+    .optional()
+    .nullable(),
+  fixedPriceInr: z
+    .number({ invalid_type_error: "Selling price must be a valid number." })
+    .positive("Selling price must be greater than zero.")
+    .optional()
+    .nullable(),
+  sameDayEligible: z.boolean().optional(),
+  prepTimeMinutes: z.number().int().min(0).max(10080).optional().nullable(),
+  styleTags: z.array(z.string().trim().min(1).max(60)).max(12).optional(),
+  occasionTags: z.array(z.string().trim().min(1).max(60)).max(12).optional(),
+  lowStockThreshold: z.number().int().min(0).max(10000).optional().nullable(),
+  variants: z.array(productVariantInputSchema).max(50).optional(),
   initialStockQuantity: z.number().int().min(0).max(100000).optional().nullable(),
   statusReason: z.string().trim().max(500).optional().nullable(),
   attributes: z.record(z.unknown()).default({}),

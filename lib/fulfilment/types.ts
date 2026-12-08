@@ -85,8 +85,70 @@ export interface ShopDeliverySettingDTO {
   allowAllPincodes: boolean;
   handlingDays: number;
   courierPartner: string | null;
+  city: string;
+  originPincode: string | null;
+  sameDayEnabled: boolean;
+  sameDayCutoffTime: string | null;
+  sameDayFee: number | null;
+  sameDayFreeThreshold: number | null;
+  sameDayPrepMinutes: number;
+  maxDeliveryDistanceKm: number | null;
+  sameDayPincodes: string[];
+  deliverySuspended: boolean;
+  suspensionReason: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DeliveryZoneDTO {
+  id: string;
+  city: string;
+  zoneName: string;
+  zoneCode: string;
+  pincodes: string[];
+  sameDaySupported: boolean;
+  isActive: boolean;
+  maxRadiusKm: number | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DeliveryEligibilityStatus =
+  | "SAME_DAY_AVAILABLE"
+  | "STANDARD_DELIVERY"
+  | "SHOP_COLLECTION"
+  | "DELIVERY_UNAVAILABLE"
+  | "SELLER_CONFIRMATION_REQUIRED";
+
+export interface DeliveryEligibilityResult {
+  status: DeliveryEligibilityStatus;
+  eligible: boolean;
+  sameDayAvailable: boolean;
+  standardDeliveryAvailable: boolean;
+  collectionAvailable: boolean;
+  shippingFee: number | null;
+  sameDayFee: number | null;
+  cutoffTimeIst: string | null;
+  isBeforeCutoff: boolean;
+  prepTimeMinutes: number | null;
+  estimatedWindowLabel: string;
+  destinationPincode: string | null;
+  zoneName: string | null;
+  partnerName: string | null;
+  message: string;
+  reasonCode: string;
+}
+
+export interface ThirdPartyPartnerStatusDTO {
+  providerId: string;
+  displayName: string;
+  mode: "hyperlocal_same_day" | "national_courier" | "showroom_manual" | "test_mock";
+  isEnvironmentAllowed: boolean;
+  isConfigured: boolean;
+  supportsSameDay: boolean;
+  requiredEnvKeys: string[];
+  statusNote: string;
 }
 
 export interface ShipmentDTO {

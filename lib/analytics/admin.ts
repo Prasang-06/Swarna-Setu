@@ -309,7 +309,7 @@ export async function getAdminAnalytics(dateRange: DateRange): Promise<AdminAnal
   };
 
   // 5. Operational Governance Backlog
-  const [pendingKyc, pendingModerations, openDisputes, pendingRefunds] = await Promise.all([
+  const [pendingKyc, pendingModerations, openDisputes, pendingRefunds, sameDayOrdersRows, trackedInventoryRows, expiredReservedOrdersCount] = await Promise.all([
     db.shopOnboardingApplication.count({
       where: { applicationState: { in: ["submitted", "resubmitted"] } },
     }),
@@ -322,7 +322,42 @@ export async function getAdminAnalytics(dateRange: DateRange): Promise<AdminAnal
     db.orderRefundRequest.count({
       where: { status: "requested" },
     }),
+    db.order.findMany({
+      where: {
+        deliverySpeed: "same_day",
+        createdAt: { gte: start, lte: end },
+      },
+      select: { status: true },
+    }),
+    db.productInventory.findMany({
+      where: { product: { trackInventory: true, status: "active" } },
+      select: { quantityOnHand: true, quantityReserved: true, lowStockThreshold: true },
+    }),
+    db.order.count({
+      where: {
+        status: "pending_payment",
+        reservedUntil: { lt: new Date() },
+        inventoryReleasedAt: null,
+      },
+    }),
   ]);
+
+  const sameDayOrdersCount = sameDayOrdersRows.length;
+  const sameDayDeliveredCount = sameDayOrdersRows.filter(
+    (o) => o.status === "delivered" || o.status === "completed"
+  ).length;
+  const sameDaySuccessRatePercentage =
+    sameDayOrdersCount > 0
+      ? Math.round((sameDayDeliveredCount / sameDayOrdersCount) * 1000) / 10
+      : 0;
+  let lowStockSkuCount = 0;
+  let stockoutSkuCount = 0;
+  for (const inv of trackedInventoryRows) {
+    const avail = Math.max(0, inv.quantityOnHand - inv.quantityReserved);
+    const threshold = inv.lowStockThreshold ?? 2;
+    if (avail <= 0) stockoutSkuCount += 1;
+    else if (avail <= threshold) lowStockSkuCount += 1;
+  }
 
   const operationalBacklog: AdminOperationalBacklog = {
     pendingKycApplications: pendingKyc,
@@ -586,5 +621,13 @@ export async function getAdminAnalytics(dateRange: DateRange): Promise<AdminAnal
     operationalBacklog,
     categoryInsights,
     acquisitionAndConversions,
+    module15Operations: {
+      sameDayOrdersCount,
+      sameDayDeliveredCount,
+      sameDaySuccessRatePercentage,
+      lowStockSkuCount,
+      stockoutSkuCount,
+      reservationExpiredCount: expiredReservedOrdersCount,
+    },
   };
 }

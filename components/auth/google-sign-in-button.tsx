@@ -7,7 +7,7 @@ import {
   normalizeSupabaseConfigError,
   SUPABASE_CONFIG_FRIENDLY_MESSAGE,
 } from "@/lib/supabase/config";
-import { type PortalType } from "@/actions/auth";
+import { checkAuthServiceHealthAction, type PortalType } from "@/actions/auth";
 
 interface GoogleSignInButtonProps {
   portal: PortalType;
@@ -46,6 +46,14 @@ export function GoogleSignInButton({
       }
 
       setLoading(true);
+
+      const health = await checkAuthServiceHealthAction();
+      if (!health.success) {
+        setLoading(false);
+        reportError(health.error.message);
+        return;
+      }
+
       const supabase = createClient();
 
       const origin =

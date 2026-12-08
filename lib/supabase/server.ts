@@ -26,16 +26,23 @@ export async function createClient(onSetCookie?: (item: SetCookieItem) => void) 
     };
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321";
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseUrl =
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim() ||
+    (process.env.NODE_ENV === "production" ? "" : "http://127.0.0.1:54321");
+  const supabaseAnonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim();
 
-  if (!supabaseAnonKey) {
+  if (!supabaseUrl || !supabaseAnonKey) {
     if (process.env.NODE_ENV === "production") {
-      throw new Error("[CONFIGURATION ERROR] NEXT_PUBLIC_SUPABASE_ANON_KEY is required in production.");
+      throw new Error("[CONFIGURATION ERROR] NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are required in production.");
     }
     if (process.env.NODE_ENV === "test" || process.env.VITEST) {
       // Offline vitest harness fallback with safe non-secret test token
-      return createServerClient(supabaseUrl, "test-anon-key-offline-only", {
+      return createServerClient(supabaseUrl || "http://127.0.0.1:54321", "test-anon-key-offline-only", {
         cookies: {
           getAll() {
             return cookieStore.getAll();

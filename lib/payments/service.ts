@@ -7,6 +7,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { trackTrustedServerAnalyticsEvent } from "@/lib/analytics/events";
+import { getPaymentGatewayPosture } from "@/lib/payments/config";
+import {
+  commitReservedInventoryOnPayment,
+  restockCancelledOrderInventory,
+} from "@/lib/inventory/atomic";
 import { ValidationError, ConflictError, NotFoundError, AppError } from "@/lib/errors/app-error";
 import type { PaymentProvider, PaymentStatus, OrderStatus } from "@/lib/orders/types";
 
@@ -111,6 +116,16 @@ export async function createPaymentIntent(
 
   if (amount <= 0) {
     throw new ValidationError("Payment amount must be greater than zero.");
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    const gatewayPosture = getPaymentGatewayPosture();
+    if (provider === "mock_gateway" || gatewayPosture.checkoutBlocked) {
+      throw new ValidationError(
+        gatewayPosture.blockReason ||
+          "Mock payment gateway cannot be used in production without live gateway configuration."
+      );
+    }
   }
 
   const orderRecord = await db.order.findUnique({
@@ -265,7 +280,7 @@ export async function processPaymentWebhook(
       });
 
       // Update order to payment_confirmed if currently pending_payment
-      if (payment.order.status === "pending_payment") {
+      if (payment.order.status === "pending_payment" || payment.order.status === "payment_failed") {
         await tx.order.update({
           where: { id: payment.order.id },
           data: {
@@ -273,6 +288,11 @@ export async function processPaymentWebhook(
             paymentStatus: "paid",
             version: { increment: 1 },
           },
+        });
+
+        await commitReservedInventoryOnPayment(tx, {
+          orderId: payment.order.id,
+          referenceCode: payment.paymentReference,
         });
 
         await tx.orderStatusHistory.create({
@@ -327,6 +347,13 @@ export async function processPaymentWebhook(
             paymentStatus: "failed",
             version: { increment: 1 },
           },
+        });
+
+        await restockCancelledOrderInventory(tx, {
+          orderId: payment.order.id,
+          shopId: payment.shopId,
+          orderNumber: payment.order.orderNumber,
+          reason: `Payment failed (${payment.paymentReference}); reserved inventory released`,
         });
 
         await tx.orderStatusHistory.create({

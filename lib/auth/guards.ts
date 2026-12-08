@@ -18,11 +18,14 @@ export const VALID_ADMIN_ROLES = [
   "founder_cto",
   "super_admin",
   "platform.admin",
+  "platform_admin",
   "ops_admin",
   "verification_admin",
   "moderation_admin",
   "support_admin",
   "finance_admin",
+  "strategy_admin",
+  "marketing_admin",
 ] as const;
 
 export type ValidAdminRole = (typeof VALID_ADMIN_ROLES)[number];

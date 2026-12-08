@@ -8,7 +8,6 @@ import {
   type SerializedCategory,
   type SerializedProduct,
 } from "@/actions/catalogue";
-import { upsertProductPricingProfileAction } from "@/actions/pricing";
 import {
   getCategoryAttributesAction,
   getTaxonomyTreeAction,
@@ -21,6 +20,15 @@ import {
   type ProductFulfilmentOption,
   type ProductPurchaseMode,
 } from "@/lib/catalogue/purchasing";
+import {
+  FASHION_OCCASION_OPTIONS,
+  FASHION_STYLE_OPTIONS,
+  MATERIAL_DISPLAY_LABELS,
+  PRODUCT_MATERIAL_TYPES,
+  isFashionCategoryMaterial,
+  resolvePricingMetalBucket,
+  type ProductMaterialType,
+} from "@/lib/catalogue/materials";
 import type { ProductMetalType } from "@/lib/pricing/types";
 import { SKU_FORMAT_REGEX, normalizeSku } from "@/lib/catalogue/schemas";
 import type {
@@ -199,7 +207,26 @@ export function SellerProductModal({
   const [deliveryLeadDays, setDeliveryLeadDays] = useState("");
   const [initialStockQuantity, setInitialStockQuantity] = useState("1");
   const [quickFixedPrice, setQuickFixedPrice] = useState("");
-  const [quickMetalType, setQuickMetalType] = useState<ProductMetalType>("fashion");
+  const [compareAtPrice, setCompareAtPrice] = useState("");
+  const [materialType, setMaterialType] = useState<ProductMaterialType>("artificial");
+  const [sameDayEligible, setSameDayEligible] = useState(false);
+  const [prepTimeMinutes, setPrepTimeMinutes] = useState("90");
+  const [lowStockThreshold, setLowStockThreshold] = useState("3");
+  const [styleTags, setStyleTags] = useState<string[]>([]);
+  const [occasionTags, setOccasionTags] = useState<string[]>([]);
+  const [showFineWeightFields, setShowFineWeightFields] = useState(false);
+  const [variantsDraft, setVariantsDraft] = useState<
+    Array<{
+      id?: string;
+      sku: string;
+      title: string;
+      optionName: string;
+      optionValue: string;
+      priceInr: string;
+      stockQuantity: string;
+    }>
+  >([]);
+  const [, setQuickMetalType] = useState<ProductMetalType>("fashion");
   const [description, setDescription] = useState("");
 
   // 3-Level Taxonomy Selection
@@ -284,7 +311,46 @@ export function SellerProductModal({
           : ""
       );
       setInitialStockQuantity("");
-      setQuickFixedPrice("");
+      setQuickFixedPrice(
+        editingProduct.fixedPriceInr !== null && editingProduct.fixedPriceInr !== undefined
+          ? String(editingProduct.fixedPriceInr)
+          : editingProduct.pricingSummary?.estimatedTotal
+            ? String(editingProduct.pricingSummary.estimatedTotal)
+            : ""
+      );
+      setCompareAtPrice(
+        editingProduct.compareAtPrice !== null && editingProduct.compareAtPrice !== undefined
+          ? String(editingProduct.compareAtPrice)
+          : ""
+      );
+      const loadedMat = editingProduct.materialType ?? "artificial";
+      setMaterialType(loadedMat);
+      setQuickMetalType(resolvePricingMetalBucket(loadedMat));
+      setSameDayEligible(Boolean(editingProduct.sameDayEligible));
+      setPrepTimeMinutes(
+        editingProduct.prepTimeMinutes !== null && editingProduct.prepTimeMinutes !== undefined
+          ? String(editingProduct.prepTimeMinutes)
+          : "90"
+      );
+      setLowStockThreshold("3");
+      setStyleTags(editingProduct.styleTags ?? []);
+      setOccasionTags(editingProduct.occasionTags ?? []);
+      setShowFineWeightFields(
+        !isFashionCategoryMaterial(loadedMat) ||
+          editingProduct.grossWeight !== null ||
+          editingProduct.netWeight !== null
+      );
+      setVariantsDraft(
+        (editingProduct.variants ?? []).map((v) => ({
+          id: v.id,
+          sku: v.sku ?? "",
+          title: v.title,
+          optionName: v.optionName ?? "Size",
+          optionValue: v.optionValue,
+          priceInr: v.priceInr !== null ? String(v.priceInr) : "",
+          stockQuantity: "",
+        }))
+      );
       setDescription(editingProduct.description ?? "");
 
       const tax = editingProduct.taxonomy;
@@ -319,8 +385,17 @@ export function SellerProductModal({
       setCustomisationAvailable(false);
       setFulfilmentOptions("collect_only");
       setDeliveryLeadDays("");
-      setInitialStockQuantity("1");
+      setInitialStockQuantity("5");
       setQuickFixedPrice("");
+      setCompareAtPrice("");
+      setMaterialType("artificial");
+      setSameDayEligible(false);
+      setPrepTimeMinutes("90");
+      setLowStockThreshold("3");
+      setStyleTags([]);
+      setOccasionTags([]);
+      setShowFineWeightFields(false);
+      setVariantsDraft([]);
       setQuickMetalType("fashion");
       setDescription("");
 
@@ -576,9 +651,9 @@ export function SellerProductModal({
         ? Math.max(0, Math.round(Number(initialStockQuantity.trim())))
         : undefined;
     const parsedQuickPrice =
-      !editingProduct && quickFixedPrice.trim() !== ""
-        ? Number(quickFixedPrice.trim())
-        : null;
+      quickFixedPrice.trim() !== "" ? Number(quickFixedPrice.trim()) : null;
+    const parsedCompareAt =
+      compareAtPrice.trim() !== "" ? Number(compareAtPrice.trim()) : null;
 
     if (parsedQuickPrice !== null && (!Number.isFinite(parsedQuickPrice) || parsedQuickPrice <= 0)) {
       const msg = "Fixed selling price must be greater than zero.";
@@ -586,6 +661,42 @@ export function SellerProductModal({
       showToast(msg, "error");
       return;
     }
+
+    if (parsedCompareAt !== null && (!Number.isFinite(parsedCompareAt) || parsedCompareAt <= 0)) {
+      const msg = "Compare-at MRP must be greater than zero.";
+      setFieldErrorMsg(msg);
+      showToast(msg, "error");
+      return;
+    }
+
+    if (parsedCompareAt !== null && parsedQuickPrice !== null && parsedCompareAt <= parsedQuickPrice) {
+      const msg = "Compare-at MRP must be strictly greater than selling price.";
+      setFieldErrorMsg(msg);
+      showToast(msg, "error");
+      return;
+    }
+
+    const parsedPrepMinutes = prepTimeMinutes.trim() !== ""
+      ? Math.max(0, Math.min(10080, Math.round(Number(prepTimeMinutes.trim()))))
+      : null;
+    const parsedLowStock = lowStockThreshold.trim() !== ""
+      ? Math.max(0, Math.min(10000, Math.round(Number(lowStockThreshold.trim()))))
+      : null;
+
+    const cleanVariants = variantsDraft
+      .filter((v) => v.optionValue.trim().length > 0)
+      .map((v, idx) => ({
+        ...(v.id ? { id: v.id } : {}),
+        sku: v.sku.trim() || null,
+        title: v.title.trim() || `${v.optionName || "Option"}: ${v.optionValue.trim()}`,
+        optionName: v.optionName.trim() || "Option",
+        optionValue: v.optionValue.trim(),
+        priceInr: v.priceInr.trim() ? Number(v.priceInr.trim()) : null,
+        stockQuantity: v.stockQuantity.trim() ? Math.max(0, Math.round(Number(v.stockQuantity.trim()))) : null,
+        isDefault: idx === 0,
+        isActive: true,
+        sortOrder: idx,
+      }));
 
     const payload = {
       title: title.trim(),
@@ -601,6 +712,17 @@ export function SellerProductModal({
       deliveryLeadDays: parsedLeadDays,
       purchaseMode: purchaseMode === "" ? null : purchaseMode,
       customisationAvailable,
+      materialType,
+      fixedPriceInr: parsedQuickPrice,
+      compareAtPrice: parsedCompareAt,
+      sameDayEligible,
+      prepTimeMinutes: parsedPrepMinutes,
+      lowStockThreshold: parsedLowStock,
+      styleTags,
+      occasionTags,
+      ...(variantsDraft.length > 0 || (editingProduct?.variants?.length ?? 0) > 0
+        ? { variants: cleanVariants }
+        : {}),
       ...(parsedInitialStock !== undefined && Number.isFinite(parsedInitialStock)
         ? { initialStockQuantity: parsedInitialStock }
         : {}),
@@ -622,28 +744,6 @@ export function SellerProductModal({
       setFieldErrorMsg(errMsg);
       showToast(errMsg, "error");
       return;
-    }
-
-    // If seller entered a quick fixed price while creating a new listing, configure manual_fixed profile immediately
-    if (!editingProduct && parsedQuickPrice && parsedQuickPrice > 0 && canManagePricing) {
-      const priceRes = await upsertProductPricingProfileAction(activeShopId, res.data.id, {
-        pricingMode: "manual_fixed",
-        metalType: quickMetalType,
-        netMetalWeight: netParsed ? String(netParsed) : undefined,
-        manualSellingPrice: String(parsedQuickPrice),
-        manualOverrideReason: "Initial catalogue fixed selling price",
-        isPricingActive: true,
-      });
-      if (!priceRes.success) {
-        showToast(
-          `Created "${res.data.title}", but fixed price could not be saved: ${priceRes.error.message}`,
-          "info"
-        );
-        setSaving(false);
-        onClose();
-        await onSaved();
-        return;
-      }
     }
 
     setSaving(false);
@@ -776,35 +876,69 @@ export function SellerProductModal({
             </div>
 
             <div className="form-field">
-              <label htmlFor="pf-gross">Gross Weight in grams (Optional)</label>
-              <input
-                id="pf-gross"
-                type="number"
-                step="0.001"
-                min="0.001"
-                placeholder="e.g. 24.500"
-                value={grossWeight}
-                onChange={(e) => setGrossWeight(e.target.value)}
-              />
+              <label htmlFor="pf-material-type">Jewellery Material Classification *</label>
+              <select
+                id="pf-material-type"
+                value={materialType}
+                onChange={(e) => {
+                  const nextMat = e.target.value as ProductMaterialType;
+                  setMaterialType(nextMat);
+                  setQuickMetalType(resolvePricingMetalBucket(nextMat));
+                  setShowFineWeightFields(!isFashionCategoryMaterial(nextMat));
+                }}
+              >
+                {PRODUCT_MATERIAL_TYPES.map((m) => (
+                  <option key={m} value={m}>
+                    {MATERIAL_DISPLAY_LABELS[m]}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div className="form-field">
-              <label htmlFor="pf-net">Net Weight in grams (Optional)</label>
-              <input
-                id="pf-net"
-                type="number"
-                step="0.001"
-                min="0.001"
-                placeholder="e.g. 23.800"
-                value={netWeight}
-                onChange={(e) => setNetWeight(e.target.value)}
-              />
-              {grossWeight && netWeight && Number(netWeight) > Number(grossWeight) && (
-                <small style={{ fontSize: 10.5, color: "var(--red)", marginTop: 2 }}>
-                  Net weight cannot exceed gross weight.
-                </small>
-              )}
-            </div>
+            {isFashionCategoryMaterial(materialType) && !showFineWeightFields ? (
+              <div className="form-field form-field--full">
+                <button
+                  type="button"
+                  className="button button--light button--sm"
+                  onClick={() => setShowFineWeightFields(true)}
+                >
+                  + Add Optional Gross / Net Weight (grams)
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="form-field">
+                  <label htmlFor="pf-gross">Gross Weight in grams (Optional for Fashion)</label>
+                  <input
+                    id="pf-gross"
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    placeholder="e.g. 24.500"
+                    value={grossWeight}
+                    onChange={(e) => setGrossWeight(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="pf-net">Net Weight in grams (Optional for Fashion)</label>
+                  <input
+                    id="pf-net"
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    placeholder="e.g. 23.800"
+                    value={netWeight}
+                    onChange={(e) => setNetWeight(e.target.value)}
+                  />
+                  {grossWeight && netWeight && Number(netWeight) > Number(grossWeight) && (
+                    <small style={{ fontSize: 10.5, color: "var(--red)", marginTop: 2 }}>
+                      Net weight cannot exceed gross weight.
+                    </small>
+                  )}
+                </div>
+              </>
+            )}
 
             <div className="form-field">
               <label htmlFor="pf-stock-mode">Inventory Tracking Mode</label>
@@ -940,39 +1074,234 @@ export function SellerProductModal({
                 </div>
               )}
 
-              {!editingProduct && canManagePricing && (
+              {canManagePricing && (
                 <>
                   <div className="form-field">
                     <label htmlFor="pf-quick-price">
-                      Quick Fixed Price in ₹ (Optional for Ready-to-Buy)
+                      Fixed Selling Price in ₹ (Direct Purchase)
                     </label>
                     <input
                       id="pf-quick-price"
                       type="number"
                       min="1"
                       step="0.01"
-                      placeholder="e.g. 1499 (leave blank for Quote/Dynamic)"
+                      placeholder="e.g. 499 (leave blank for Quote/Dynamic)"
                       value={quickFixedPrice}
                       onChange={(e) => setQuickFixedPrice(e.target.value)}
                     />
                   </div>
                   <div className="form-field">
-                    <label htmlFor="pf-quick-metal">Pricing Material Classification</label>
-                    <select
-                      id="pf-quick-metal"
-                      value={quickMetalType}
-                      onChange={(e) => setQuickMetalType(e.target.value as ProductMetalType)}
-                    >
-                      <option value="fashion">Artificial / Fashion Jewellery</option>
-                      <option value="silver">Silver (925 / Fine)</option>
-                      <option value="other">Imitation / Other Non-Gold</option>
-                      <option value="gold">Gold</option>
-                      <option value="diamond">Diamond / Solitaire</option>
-                      <option value="gemstone">Gemstone</option>
-                      <option value="platinum">Platinum</option>
-                    </select>
+                    <label htmlFor="pf-compare-at-price">
+                      Compare-at MRP in ₹ (Optional · must exceed price)
+                    </label>
+                    <input
+                      id="pf-compare-at-price"
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      placeholder="e.g. 799"
+                      value={compareAtPrice}
+                      onChange={(e) => setCompareAtPrice(e.target.value)}
+                    />
                   </div>
                 </>
+              )}
+
+              <div className="form-field">
+                <label htmlFor="pf-low-stock-threshold">Low-Stock Alert Threshold</label>
+                <input
+                  id="pf-low-stock-threshold"
+                  type="number"
+                  min="0"
+                  max="10000"
+                  value={lowStockThreshold}
+                  onChange={(e) => setLowStockThreshold(e.target.value)}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="pf-same-day-eligible">Same-Day Hyperlocal Delivery</label>
+                <select
+                  id="pf-same-day-eligible"
+                  value={sameDayEligible ? "yes" : "no"}
+                  onChange={(e) => setSameDayEligible(e.target.value === "yes")}
+                >
+                  <option value="no">Standard Fulfilment Only</option>
+                  <option value="yes">Eligible for Same-Day Local Delivery (When Shop Configured)</option>
+                </select>
+              </div>
+
+              {sameDayEligible && (
+                <div className="form-field">
+                  <label htmlFor="pf-prep-minutes">Order Prep Time (Minutes)</label>
+                  <input
+                    id="pf-prep-minutes"
+                    type="number"
+                    min="0"
+                    max="10080"
+                    value={prepTimeMinutes}
+                    onChange={(e) => setPrepTimeMinutes(e.target.value)}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Fashion Style & Occasion Quick Tags */}
+            <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
+              <div>
+                <span style={{ fontSize: 11.5, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                  Style Tags (Fashion &amp; Aesthetic Discovery)
+                </span>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {FASHION_STYLE_OPTIONS.map((tag) => {
+                    const active = styleTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={`button button--sm ${active ? "button--gold" : "button--light"}`}
+                        onClick={() =>
+                          setStyleTags((prev) =>
+                            prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                          )
+                        }
+                      >
+                        {tag}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <span style={{ fontSize: 11.5, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                  Occasion Tags
+                </span>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {FASHION_OCCASION_OPTIONS.map((tag) => {
+                    const active = occasionTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={`button button--sm ${active ? "button--gold" : "button--light"}`}
+                        onClick={() =>
+                          setOccasionTags((prev) =>
+                            prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                          )
+                        }
+                      >
+                        {tag}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Optional Product Variants (Size, Finish, Colour, Price, Stock) */}
+            <div
+              style={{
+                marginTop: 14,
+                padding: "12px 14px",
+                borderRadius: "var(--radius)",
+                border: "1px dashed var(--line)",
+                background: "var(--paper)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                <strong style={{ fontSize: 12 }}>Product Variants / SKUs (Optional: Size, Finish, Colour)</strong>
+                <button
+                  type="button"
+                  className="button button--light button--sm"
+                  onClick={() =>
+                    setVariantsDraft((prev) => [
+                      ...prev,
+                      {
+                        sku: "",
+                        title: "",
+                        optionName: "Colour / Finish",
+                        optionValue: "",
+                        priceInr: "",
+                        stockQuantity: "",
+                      },
+                    ])
+                  }
+                >
+                  + Add Variant
+                </button>
+              </div>
+              {variantsDraft.length > 0 && (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {variantsDraft.map((v, idx) => (
+                    <div
+                      key={v.id || idx}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr 1fr 110px 90px auto",
+                        gap: 6,
+                        alignItems: "center",
+                      }}
+                    >
+                      <input
+                        placeholder="Option Name (e.g. Size)"
+                        value={v.optionName}
+                        onChange={(e) =>
+                          setVariantsDraft((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, optionName: e.target.value } : row))
+                          )
+                        }
+                      />
+                      <input
+                        placeholder="Value (e.g. Rose Gold)"
+                        value={v.optionValue}
+                        onChange={(e) =>
+                          setVariantsDraft((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, optionValue: e.target.value } : row))
+                          )
+                        }
+                      />
+                      <input
+                        placeholder="Variant SKU"
+                        value={v.sku}
+                        onChange={(e) =>
+                          setVariantsDraft((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, sku: e.target.value } : row))
+                          )
+                        }
+                      />
+                      <input
+                        type="number"
+                        placeholder="₹ Price"
+                        value={v.priceInr}
+                        onChange={(e) =>
+                          setVariantsDraft((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, priceInr: e.target.value } : row))
+                          )
+                        }
+                      />
+                      <input
+                        type="number"
+                        placeholder="Stock"
+                        value={v.stockQuantity}
+                        onChange={(e) =>
+                          setVariantsDraft((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, stockQuantity: e.target.value } : row))
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="button button--light button--sm"
+                        aria-label="Remove variant"
+                        onClick={() =>
+                          setVariantsDraft((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
 

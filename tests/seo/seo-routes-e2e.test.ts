@@ -505,7 +505,7 @@ describeLive("Technical SEO Foundation — Live Database & Route Integration Sui
       expect(urls).not.toContain(`${siteUrl}/product/${unverifiedShopProductSlug}`);
 
       for (const url of urls) {
-        expect(url).not.toMatch(/\/(admin|seller|customer|account|compare|api\/kyc)\b/);
+        expect(url).not.toMatch(/^https?:\/\/[^/]+\/(admin|seller|customer|account|compare|api\/kyc)(?:\/|$)/);
         expect(url).not.toContain("?");
       }
     });

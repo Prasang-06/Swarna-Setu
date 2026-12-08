@@ -16,6 +16,7 @@ import {
   isProductCustomisationAvailable,
   resolveProductPurchasePolicy,
 } from "@/lib/catalogue/purchasing";
+import { formatMaterialDisplayLabel } from "@/lib/catalogue/materials";
 import { JewelleryImage } from "@/components/ui/jewellery-image";
 
 interface ProductCardProps {
@@ -34,10 +35,19 @@ export function ProductCard({
   const isCompared = compareIds.includes(product.id);
   const productHref = `/product/${getProductPathId(product)}`;
   const purityLabel = getProductAttribute(product, "purity");
-  const metalLabel = getProductAttribute(product, "metalType");
+  const metalLabel =
+    formatMaterialDisplayLabel(product.materialType) ||
+    getProductAttribute(product, "metalType");
   const cardPrice = formatCardPriceInfo(product.pricingSummary);
   const purchasePolicy = resolveProductPurchasePolicy(product);
   const isCustomisable = isProductCustomisationAvailable(product);
+  const showSameDayBadge = Boolean(
+    purchasePolicy.canDirectBuy &&
+      product.sameDayEligible &&
+      product.shop?.sameDayConfigured &&
+      !purchasePolicy.isOutOfStock
+  );
+  const compareDiscount = purchasePolicy.compareAtDiscount;
   const weightOrMaterialText =
     product.grossWeight || product.netWeight
       ? formatWeightGrams(product.grossWeight, product.netWeight)
@@ -61,7 +71,7 @@ export function ProductCard({
 
         <span className="product-hallmark-tag">
           <ShieldCheck size={11} color="var(--gold-dark)" />{" "}
-          {purityLabel || product.category?.name || "Fine Jewellery"}
+          {purityLabel || metalLabel || product.category?.name || "Fine Jewellery"}
         </span>
 
         <button
@@ -88,8 +98,9 @@ export function ProductCard({
       <div className="product-body">
         {product.shop && (
           <Link href={`/shops/${product.shop.slug}`} className="product-shop-badge">
-            <Store size={11} /> {product.shop.displayName}{" "}
-            <BadgeCheck size={11} color="var(--gold-dark)" />
+            <Store size={11} aria-hidden="true" />
+            <span className="product-shop-name">{product.shop.displayName}</span>
+            <BadgeCheck size={11} color="var(--gold-dark)" aria-hidden="true" />
           </Link>
         )}
 
@@ -98,53 +109,32 @@ export function ProductCard({
         </Link>
 
         <div className="product-meta-specs">
-          {weightOrMaterialText} ·{" "}
-          {product.taxonomy?.displayPath || product.category?.name || "Fine Jewellery"}
-          {product.pricingSummary?.metalFinishNote
-            ? ` · ${product.pricingSummary.metalFinishNote}`
-            : ""}
-          {(purchasePolicy.canDirectBuy || purchasePolicy.supportsDelivery || isCustomisable) && (
-            <div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              {purchasePolicy.canDirectBuy && (
-                <span
-                  style={{
-                    fontSize: 9.5,
-                    fontWeight: 700,
-                    color: "#065f46",
-                    background: "#ecfdf5",
-                    border: "1px solid #a7f3d0",
-                    padding: "1px 6px",
-                    borderRadius: 4,
-                  }}
-                >
-                  Buy Now Eligible
+          <span className="product-spec-line">
+            {weightOrMaterialText} ·{" "}
+            {product.taxonomy?.displayPath || product.category?.name || "Fine Jewellery"}
+            {product.pricingSummary?.metalFinishNote
+              ? ` · ${product.pricingSummary.metalFinishNote}`
+              : ""}
+          </span>
+          {(purchasePolicy.canDirectBuy || purchasePolicy.supportsDelivery || isCustomisable || showSameDayBadge) && (
+            <div className="product-policy-pills">
+              {showSameDayBadge && (
+                <span className="product-pill product-pill--delivery" style={{ background: "#ecfdf5", color: "#065f46", borderColor: "#10b981" }}>
+                  <Truck size={10} aria-hidden="true" /> Same-Day Delivery
                 </span>
               )}
-              {purchasePolicy.supportsDelivery && (
-                <span
-                  style={{
-                    fontSize: 9.5,
-                    fontWeight: 600,
-                    color: "var(--gold-dark)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 3,
-                  }}
-                >
-                  <Truck size={10} /> Delivery
+              {purchasePolicy.canDirectBuy && (
+                <span className="product-pill product-pill--direct">
+                  Direct Buy
+                </span>
+              )}
+              {!showSameDayBadge && purchasePolicy.supportsDelivery && (
+                <span className="product-pill product-pill--delivery">
+                  <Truck size={10} aria-hidden="true" /> Delivery
                 </span>
               )}
               {isCustomisable && (
-                <span
-                  style={{
-                    fontSize: 9.5,
-                    fontWeight: 600,
-                    color: "var(--muted)",
-                    border: "1px solid var(--line)",
-                    padding: "1px 5px",
-                    borderRadius: 4,
-                  }}
-                >
+                <span className="product-pill product-pill--custom">
                   Customisable
                 </span>
               )}
@@ -156,9 +146,19 @@ export function ProductCard({
           <div className="product-price-block">
             <div
               className="product-price-val"
-              style={{ fontSize: cardPrice.isQuoteOnly ? 12.5 : 15 }}
+              style={{ fontSize: cardPrice.isQuoteOnly ? 13 : 15, display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}
             >
-              {cardPrice.primaryLabel}
+              <span>{cardPrice.primaryLabel}</span>
+              {compareDiscount && (
+                <>
+                  <span style={{ fontSize: 11.5, color: "var(--muted)", textDecoration: "line-through", fontWeight: 500 }}>
+                    ₹{compareDiscount.compareAtPrice.toLocaleString("en-IN")}
+                  </span>
+                  <span style={{ fontSize: 10.5, color: "#065f46", fontWeight: 700 }}>
+                    {compareDiscount.discountPercent}% OFF
+                  </span>
+                </>
+              )}
             </div>
             <span
               className="product-price-mode"
@@ -169,21 +169,21 @@ export function ProductCard({
           </div>
 
           {purchasePolicy.canDirectBuy ? (
-            <div className="product-card-actions">
+            <div className="product-card-actions product-card-actions--direct">
               <button
                 type="button"
-                className="button button--light button--sm"
+                className="button button--light button--sm product-cart-btn"
                 onClick={() => addToCart(product.id, 1)}
                 title="Add to Cart"
                 aria-label={`Add ${product.title} to Cart`}
               >
-                <ShoppingBag size={12} /> <span>Add to Cart</span>
+                <ShoppingBag size={13} aria-hidden="true" /> <span>Add</span>
               </button>
               <Link
                 href={`/checkout?productId=${product.id}&qty=1`}
-                className="button button--gold button--sm"
+                className="button button--gold button--sm product-buy-btn"
               >
-                Buy Now <ArrowRight size={12} />
+                Buy Now <ArrowRight size={12} aria-hidden="true" />
               </Link>
               {purchasePolicy.canRequestQuotation && (
                 onEnquire ? (
@@ -214,18 +214,18 @@ export function ProductCard({
             <div className="product-card-actions">
               <button
                 type="button"
-                className="button button--gold button--sm"
+                className="button button--gold button--sm product-buy-btn"
                 onClick={() => onEnquire(product)}
               >
                 Request Quotation
               </button>
-              <Link href={productHref} className="button button--light button--sm">
-                View <ArrowRight size={12} />
+              <Link href={productHref} className="button button--light button--sm product-view-link">
+                View <ArrowRight size={12} aria-hidden="true" />
               </Link>
             </div>
           ) : (
             <div className="product-card-actions">
-              <Link href={productHref} className="button button--gold button--sm">
+              <Link href={productHref} className="button button--gold button--sm product-buy-btn">
                 {ctaLabel === "View Piece" ? "Request Quotation" : ctaLabel}
               </Link>
             </div>

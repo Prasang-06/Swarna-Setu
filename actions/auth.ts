@@ -19,7 +19,11 @@ import {
   validateAdminAccess,
 } from "@/lib/auth/guards";
 import { ActionResponse, successResponse, errorResponse } from "@/lib/types/action-response";
-import { mapDatabaseError } from "@/lib/errors/db-error-mapper";
+import {
+  AUTH_SERVICE_UNAVAILABLE_MESSAGE,
+  isSupabaseServiceUnavailableError,
+  mapDatabaseError,
+} from "@/lib/errors/db-error-mapper";
 import { AppError, ForbiddenError, UnauthorizedError, ValidationError, ConflictError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger";
 import {
@@ -113,6 +117,40 @@ function buildSessionSummary(session: AppSession | null): SessionSummary {
       title: founder.title,
     },
   };
+}
+
+/**
+ * Verifies that the configured Supabase Auth service is reachable before triggering
+ * browser redirects (e.g. Google OAuth) or credential requests.
+ */
+export async function checkAuthServiceHealthAction(): Promise<ActionResponse<{ reachable: boolean }>> {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+  if (!supabaseUrl || !anonKey) {
+    return errorResponse("AUTH_NOT_CONFIGURED", "Sign-in is not yet connected for this deployment.");
+  }
+
+  try {
+    const healthUrl = `${supabaseUrl.replace(/\/+$/, "")}/auth/v1/health`;
+    const response = await fetch(healthUrl, {
+      method: "GET",
+      headers: { apikey: anonKey },
+      cache: "no-store",
+      signal: AbortSignal.timeout(2500),
+    });
+
+    if (response.status >= 500) {
+      return errorResponse("AUTH_SERVICE_UNAVAILABLE", AUTH_SERVICE_UNAVAILABLE_MESSAGE);
+    }
+
+    return successResponse({ reachable: true });
+  } catch (error) {
+    logger.warn("Supabase Auth health preflight unreachable", {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return errorResponse("AUTH_SERVICE_UNAVAILABLE", AUTH_SERVICE_UNAVAILABLE_MESSAGE);
+  }
 }
 
 /**
@@ -262,7 +300,13 @@ export async function signInWithPortalAction(
       password,
     });
 
-    if (error || !data?.user) {
+    if (error) {
+      if (isSupabaseServiceUnavailableError(error)) {
+        throw new AppError(AUTH_SERVICE_UNAVAILABLE_MESSAGE, "AUTH_SERVICE_UNAVAILABLE", 503);
+      }
+      throw new UnauthorizedError("Invalid email or password. Please verify your credentials.");
+    }
+    if (!data?.user) {
       throw new UnauthorizedError("Invalid email or password. Please verify your credentials.");
     }
 
@@ -418,6 +462,9 @@ export async function registerCustomerAction(
     });
 
     if (error) {
+      if (isSupabaseServiceUnavailableError(error)) {
+        throw new AppError(AUTH_SERVICE_UNAVAILABLE_MESSAGE, "AUTH_SERVICE_UNAVAILABLE", 503);
+      }
       if (/already registered/i.test(error.message)) {
         throw new ConflictError("An account with this email address already exists.");
       }
@@ -521,7 +568,13 @@ export async function signInForInvitationAction(
       password,
     });
 
-    if (error || !data?.user) {
+    if (error) {
+      if (isSupabaseServiceUnavailableError(error)) {
+        throw new AppError(AUTH_SERVICE_UNAVAILABLE_MESSAGE, "AUTH_SERVICE_UNAVAILABLE", 503);
+      }
+      throw new UnauthorizedError("Invalid email or password. Please verify your credentials.");
+    }
+    if (!data?.user) {
       throw new UnauthorizedError("Invalid email or password. Please verify your credentials.");
     }
 
@@ -605,6 +658,9 @@ export async function getGoogleOAuthRedirectUrlAction(
     });
 
     if (error || !data.url) {
+      if (isSupabaseServiceUnavailableError(error)) {
+        throw new AppError(AUTH_SERVICE_UNAVAILABLE_MESSAGE, "AUTH_SERVICE_UNAVAILABLE", 503);
+      }
       throw new AppError(
         error?.message || "Failed to generate Google OAuth authorization URL.",
         "OAUTH_INIT_FAILED",
@@ -789,6 +845,9 @@ export async function requestPasswordRecoveryAction(
     });
 
     if (error) {
+      if (isSupabaseServiceUnavailableError(error)) {
+        throw new AppError(AUTH_SERVICE_UNAVAILABLE_MESSAGE, "AUTH_SERVICE_UNAVAILABLE", 503);
+      }
       logger.warn("Password recovery dispatch warning", {
         portal,
         reason: error.message,

@@ -90,6 +90,9 @@ export const discoveryQueryValidationSchema = z
     designStyle: z.string().max(80).optional(),
     occasion: z.string().max(80).optional(),
     availabilityStatus: z.enum(PUBLIC_AVAILABILITY_FILTER_OPTIONS).optional(),
+    sameDayOnly: z.boolean().optional(),
+    directBuyOnly: z.boolean().optional(),
+    city: z.string().max(80).optional(),
     minPrice: z.number().min(0).max(100_000_000).nullable().optional(),
     maxPrice: z.number().min(0).max(100_000_000).nullable().optional(),
     sort: z.enum(DISCOVERY_SORT_OPTIONS).optional(),
@@ -180,6 +183,12 @@ export function parseDiscoverySearchParams(
       ? (rawAvail as PublicAvailabilityFilterOption)
       : undefined;
 
+  const rawSameDay = firstParam(rawParams.sameDay)?.toLowerCase();
+  const sameDayOnly = rawSameDay === "1" || rawSameDay === "true";
+  const rawDirectBuy = firstParam(rawParams.directBuy)?.toLowerCase();
+  const directBuyOnly = rawDirectBuy === "1" || rawDirectBuy === "true";
+  const city = firstParam(rawParams.city);
+
   let minPrice = parseOptionalPrice(firstParam(rawParams.minPrice));
   let maxPrice = parseOptionalPrice(firstParam(rawParams.maxPrice));
   if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
@@ -234,6 +243,9 @@ export function parseDiscoverySearchParams(
     ...(designStyle && designStyle !== "all" ? { designStyle } : {}),
     ...(occasion && occasion !== "all" ? { occasion } : {}),
     ...(availabilityStatus ? { availabilityStatus } : {}),
+    ...(sameDayOnly ? { sameDayOnly: true } : {}),
+    ...(directBuyOnly ? { directBuyOnly: true } : {}),
+    ...(city && city !== "all" ? { city } : {}),
     minPrice,
     maxPrice,
     attributeFilters,
@@ -287,6 +299,15 @@ export function buildDiscoverySearchParams(
   }
   if (state.availabilityStatus) {
     params.set("avail", state.availabilityStatus);
+  }
+  if (state.sameDayOnly) {
+    params.set("sameDay", "1");
+  }
+  if (state.directBuyOnly) {
+    params.set("directBuy", "1");
+  }
+  if (state.city && state.city !== "all") {
+    params.set("city", state.city);
   }
   if (state.minPrice !== null && state.minPrice !== undefined && state.minPrice >= 0) {
     params.set("minPrice", String(Math.round(state.minPrice)));
@@ -440,6 +461,30 @@ export function buildAppliedFilterChips(
       label: "Availability",
       valueLabel: formatAvailabilityLabel(state.availabilityStatus),
       paramKey: "avail",
+    });
+  }
+  if (state.sameDayOnly) {
+    chips.push({
+      key: "sameDayOnly",
+      label: "Delivery",
+      valueLabel: "Same-Day Eligible",
+      paramKey: "sameDay",
+    });
+  }
+  if (state.directBuyOnly) {
+    chips.push({
+      key: "directBuyOnly",
+      label: "Purchase",
+      valueLabel: "Ready-to-Buy Direct",
+      paramKey: "directBuy",
+    });
+  }
+  if (state.city && state.city !== "all") {
+    chips.push({
+      key: "city",
+      label: "City / Area",
+      valueLabel: state.city,
+      paramKey: "city",
     });
   }
   if (state.minPrice !== null && state.minPrice !== undefined) {

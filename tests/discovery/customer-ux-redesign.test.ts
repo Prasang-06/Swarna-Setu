@@ -121,9 +121,11 @@ describe("Customer UX Navigation, Mega Menu & Budget Tiers", () => {
     }
   });
 
-  it("provides all 6 budget tiers mapped strictly to valid search minPrice/maxPrice URLs", () => {
-    expect(PRICE_BUDGET_TIERS).toHaveLength(6);
+  it("provides all 8 budget tiers (including fashion-first ₹499 & ₹999) mapped strictly to valid search URLs", () => {
+    expect(PRICE_BUDGET_TIERS).toHaveLength(8);
     expect(PRICE_BUDGET_TIERS.map((t) => t.label)).toEqual([
+      "Under ₹499",
+      "Under ₹999",
       "Under ₹5,000",
       "Under ₹10,000",
       "Under ₹25,000",
@@ -152,6 +154,7 @@ describe("Customer UX Navigation, Mega Menu & Budget Tiers", () => {
       "modern-minimal",
       "traditional",
       "gifting",
+      "party-wear",
       "under-50k",
       "new-arrivals",
     ]);

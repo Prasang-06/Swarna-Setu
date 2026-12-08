@@ -38,6 +38,39 @@ export const shopDeliverySettingSchema = z.object({
   allowAllPincodes: z.boolean().default(false),
   handlingDays: z.number().int().min(1).max(30).default(2),
   courierPartner: z.string().trim().max(100).default("manual_dispatch"),
+  city: z.string().trim().min(2).max(80).default("Nagpur"),
+  originPincode: z.string().regex(postalCodeRegex, "Valid 6-digit origin PIN required").optional().nullable(),
+  sameDayEnabled: z.boolean().default(false),
+  sameDayCutoffTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Cut-off time must be HH:MM (24-hour IST)")
+    .optional()
+    .nullable(),
+  sameDayFee: z.number().min(0, "Same-day fee cannot be negative").nullable().optional(),
+  sameDayFreeThreshold: z.number().min(0).nullable().optional(),
+  sameDayPrepMinutes: z.number().int().min(0).max(1440).default(90),
+  maxDeliveryDistanceKm: z.number().min(1).max(100).nullable().optional(),
+  sameDayPincodes: z.array(z.string().regex(postalCodeRegex, "Invalid same-day PIN format")).default([]),
+  deliverySuspended: z.boolean().default(false),
+  suspensionReason: z.string().trim().max(255).optional().nullable(),
+});
+
+export const deliveryZoneInputSchema = z.object({
+  id: z.string().uuid().optional(),
+  city: z.string().trim().min(2).max(80).default("Nagpur"),
+  zoneName: z.string().trim().min(2).max(140),
+  zoneCode: z.string().trim().min(2).max(60).toUpperCase(),
+  pincodes: z.array(z.string().regex(postalCodeRegex, "Invalid 6-digit PIN")).min(1, "At least one PIN required"),
+  sameDaySupported: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+  maxRadiusKm: z.number().min(1).max(100).nullable().optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const checkProductDeliveryPinSchema = z.object({
+  productId: z.string().uuid("Valid product ID required"),
+  destinationPincode: z.string().trim().regex(postalCodeRegex, "Enter a valid 6-digit Indian PIN code"),
+  quantity: z.number().int().min(1).max(20).default(1),
 });
 
 export const createShipmentSchema = z.object({

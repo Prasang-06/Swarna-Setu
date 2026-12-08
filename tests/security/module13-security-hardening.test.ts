@@ -679,10 +679,11 @@ describe("AURIVON — MODULE 13: SECURITY, PERFORMANCE & RELIABILITY VERIFICATIO
     expect(versions).toContain("20261109000009");
     // Module 13 hardening migration
     expect(versions).toContain("20261117000001");
-    // Module 09B home delivery migration & Founder Authority migration
+    // Module 09B home delivery, Founder Authority & Master Blocker Reconciliation migrations
     expect(versions).toContain("20261118000001");
     expect(versions).toContain("20261204000001");
-    expect(versions.length).toBe(20);
+    expect(versions).toContain("20261205000001");
+    expect(versions.length).toBe(21);
   });
 
   // ---------------------------------------------------------------------------

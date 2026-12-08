@@ -20,12 +20,17 @@ import type { ActionResponse } from "@/lib/types/action-response";
 import { successResponse, errorResponse } from "@/lib/types/action-response";
 import type {
   CustomerAddressDTO,
+  DeliveryEligibilityResult,
+  DeliveryZoneDTO,
   ShopDeliverySettingDTO,
   ShipmentDTO,
   ShippingCalculationResult,
+  ThirdPartyPartnerStatusDTO,
 } from "@/lib/fulfilment/types";
 import {
+  checkProductDeliveryPinSchema,
   customerAddressSchema,
+  deliveryZoneInputSchema,
   updateCustomerAddressSchema,
   shopDeliverySettingSchema,
   createShipmentSchema,
@@ -33,6 +38,11 @@ import {
   updateShipmentStatusSchema,
   verifyDeliveryPasscodeSchema,
 } from "@/lib/fulfilment/schemas";
+import { evaluateDeliveryEligibilityCore } from "@/lib/fulfilment/delivery-eligibility";
+import {
+  isPartnerConfiguredInEnvironment,
+  listThirdPartyPartnerStatuses,
+} from "@/lib/fulfilment/partners";
 import {
   listCustomerAddresses,
   createCustomerAddress,
@@ -224,6 +234,19 @@ export async function updateShopDeliverySettingsAction(
           allowAllPincodes: input.allowAllPincodes,
           handlingDays: input.handlingDays,
           courierPartner: input.courierPartner,
+          city: input.city,
+          originPincode: input.originPincode ?? null,
+          sameDayEnabled: input.sameDayEnabled,
+          sameDayCutoffTime: input.sameDayCutoffTime ?? "16:00",
+          sameDayFee: input.sameDayFee !== undefined ? input.sameDayFee : null,
+          sameDayFreeThreshold:
+            input.sameDayFreeThreshold !== undefined ? input.sameDayFreeThreshold : null,
+          sameDayPrepMinutes: input.sameDayPrepMinutes,
+          maxDeliveryDistanceKm:
+            input.maxDeliveryDistanceKm !== undefined ? input.maxDeliveryDistanceKm : null,
+          sameDayPincodes: input.sameDayPincodes,
+          deliverySuspended: input.deliverySuspended,
+          suspensionReason: input.suspensionReason ?? null,
         },
         update: {
           isEnabled: input.isEnabled,
@@ -235,6 +258,19 @@ export async function updateShopDeliverySettingsAction(
           allowAllPincodes: input.allowAllPincodes,
           handlingDays: input.handlingDays,
           courierPartner: input.courierPartner,
+          city: input.city,
+          originPincode: input.originPincode ?? null,
+          sameDayEnabled: input.sameDayEnabled,
+          sameDayCutoffTime: input.sameDayCutoffTime ?? "16:00",
+          sameDayFee: input.sameDayFee !== undefined ? input.sameDayFee : null,
+          sameDayFreeThreshold:
+            input.sameDayFreeThreshold !== undefined ? input.sameDayFreeThreshold : null,
+          sameDayPrepMinutes: input.sameDayPrepMinutes,
+          maxDeliveryDistanceKm:
+            input.maxDeliveryDistanceKm !== undefined ? input.maxDeliveryDistanceKm : null,
+          sameDayPincodes: input.sameDayPincodes,
+          deliverySuspended: input.deliverySuspended,
+          suspensionReason: input.suspensionReason ?? null,
         },
       });
     });
@@ -518,6 +554,198 @@ export async function adminOverrideShipmentStatusAction(params: {
     return successResponse(updated);
   } catch (err: unknown) {
     logger.error("adminOverrideShipmentStatusAction failed", { error: String(err) });
+    return handleActionError(err);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 6. MODULE 15: SAME-DAY PIN CHECKER, NAGPUR ZONES & PARTNER DIAGNOSTICS
+// -----------------------------------------------------------------------------
+
+export async function checkProductPinDeliveryAction(
+  rawInput: unknown
+): Promise<ActionResponse<DeliveryEligibilityResult>> {
+  try {
+    const input = checkProductDeliveryPinSchema.parse(rawInput);
+    const product = await db.product.findUnique({
+      where: { id: input.productId },
+      include: {
+        pricingProfile: { select: { manualSellingPrice: true } },
+        priceSnapshots: { where: { isCurrent: true }, take: 1, select: { estimatedTotal: true } },
+        inventoryItems: { select: { quantityOnHand: true, quantityReserved: true } },
+        shop: {
+          include: {
+            deliverySettings: true,
+          },
+        },
+      },
+    });
+
+    if (!product || product.shop.verificationStatus !== "verified" || product.shop.sellingStatus !== "active") {
+      throw new NotFoundError("Product not found.");
+    }
+
+    const activeZones = await db.deliveryZone.findMany({
+      where: { isActive: true },
+    });
+
+    const snapTotal = product.priceSnapshots[0]?.estimatedTotal
+      ? Number(product.priceSnapshots[0].estimatedTotal)
+      : product.fixedPriceInr
+        ? Number(product.fixedPriceInr)
+        : product.pricingProfile?.manualSellingPrice
+          ? Number(product.pricingProfile.manualSellingPrice)
+          : null;
+    const subtotal = snapTotal !== null ? snapTotal * input.quantity : null;
+    const inStock =
+      product.stockMode !== "standard"
+        ? true
+        : product.inventoryItems.some((row) => row.quantityOnHand - row.quantityReserved >= input.quantity);
+
+    const serializedSettings = product.shop.deliverySettings
+      ? serializeShopDeliverySettings(product.shop.deliverySettings)
+      : null;
+
+    const result = evaluateDeliveryEligibilityCore({
+      product: {
+        status: product.status,
+        availabilityStatus: product.availabilityStatus,
+        stockMode: product.stockMode,
+        fulfilmentOptions: product.fulfilmentOptions,
+        sameDayEligible: product.sameDayEligible,
+        prepTimeMinutes: product.prepTimeMinutes,
+        deliveryLeadDays: product.deliveryLeadDays,
+        purchaseMode: product.purchaseMode,
+        inStock,
+      },
+      shop: {
+        displayName: product.shop.displayName,
+        deliveryEnabled: product.shop.deliveryEnabled,
+        deliveryMinOrderValue: product.shop.deliveryMinOrderValue
+          ? Number(product.shop.deliveryMinOrderValue)
+          : null,
+        deliveryMaxOrderValue: product.shop.deliveryMaxOrderValue
+          ? Number(product.shop.deliveryMaxOrderValue)
+          : null,
+      },
+      shopSettings: serializedSettings,
+      destinationPincode: input.destinationPincode,
+      orderSubtotal: subtotal,
+      zones: activeZones.map((z) => ({
+        zoneName: z.zoneName,
+        pincodes: Array.isArray(z.pincodes) ? (z.pincodes as string[]) : [],
+        sameDaySupported: z.sameDaySupported,
+        isActive: z.isActive,
+      })),
+      partnerConfigured: serializedSettings?.courierPartner
+        ? isPartnerConfiguredInEnvironment(serializedSettings.courierPartner)
+        : true,
+    });
+
+    return successResponse(result);
+  } catch (err: unknown) {
+    logger.error("checkProductPinDeliveryAction failed", { error: String(err) });
+    return handleActionError(err);
+  }
+}
+
+export async function listDeliveryZonesAction(): Promise<ActionResponse<DeliveryZoneDTO[]>> {
+  try {
+    const zones = await db.deliveryZone.findMany({
+      orderBy: [{ city: "asc" }, { zoneName: "asc" }],
+    });
+    return successResponse(
+      zones.map((z) => ({
+        id: z.id,
+        city: z.city,
+        zoneName: z.zoneName,
+        zoneCode: z.zoneCode,
+        pincodes: Array.isArray(z.pincodes) ? (z.pincodes as string[]) : [],
+        sameDaySupported: z.sameDaySupported,
+        isActive: z.isActive,
+        maxRadiusKm: z.maxRadiusKm ? Number(z.maxRadiusKm) : null,
+        notes: z.notes,
+        createdAt: z.createdAt.toISOString(),
+        updatedAt: z.updatedAt.toISOString(),
+      }))
+    );
+  } catch (err: unknown) {
+    logger.error("listDeliveryZonesAction failed", { error: String(err) });
+    return handleActionError(err);
+  }
+}
+
+export async function upsertDeliveryZoneAction(
+  rawInput: unknown
+): Promise<ActionResponse<DeliveryZoneDTO>> {
+  try {
+    await assertPlatformPermission("orders.manage");
+    const input = deliveryZoneInputSchema.parse(rawInput);
+
+    const saved = input.id
+      ? await db.deliveryZone.update({
+          where: { id: input.id },
+          data: {
+            city: input.city,
+            zoneName: input.zoneName,
+            zoneCode: input.zoneCode,
+            pincodes: input.pincodes,
+            sameDaySupported: input.sameDaySupported,
+            isActive: input.isActive,
+            maxRadiusKm: input.maxRadiusKm ?? null,
+            notes: input.notes ?? null,
+          },
+        })
+      : await db.deliveryZone.upsert({
+          where: { zoneCode: input.zoneCode },
+          create: {
+            city: input.city,
+            zoneName: input.zoneName,
+            zoneCode: input.zoneCode,
+            pincodes: input.pincodes,
+            sameDaySupported: input.sameDaySupported,
+            isActive: input.isActive,
+            maxRadiusKm: input.maxRadiusKm ?? null,
+            notes: input.notes ?? null,
+          },
+          update: {
+            city: input.city,
+            zoneName: input.zoneName,
+            pincodes: input.pincodes,
+            sameDaySupported: input.sameDaySupported,
+            isActive: input.isActive,
+            maxRadiusKm: input.maxRadiusKm ?? null,
+            notes: input.notes ?? null,
+          },
+        });
+
+    return successResponse({
+      id: saved.id,
+      city: saved.city,
+      zoneName: saved.zoneName,
+      zoneCode: saved.zoneCode,
+      pincodes: Array.isArray(saved.pincodes) ? (saved.pincodes as string[]) : [],
+      sameDaySupported: saved.sameDaySupported,
+      isActive: saved.isActive,
+      maxRadiusKm: saved.maxRadiusKm ? Number(saved.maxRadiusKm) : null,
+      notes: saved.notes,
+      createdAt: saved.createdAt.toISOString(),
+      updatedAt: saved.updatedAt.toISOString(),
+    });
+  } catch (err: unknown) {
+    logger.error("upsertDeliveryZoneAction failed", { error: String(err) });
+    return handleActionError(err);
+  }
+}
+
+export async function listThirdPartyPartnerStatusesAction(): Promise<
+  ActionResponse<ThirdPartyPartnerStatusDTO[]>
+> {
+  try {
+    await assertAuthenticatedUser();
+    return successResponse(listThirdPartyPartnerStatuses());
+  } catch (err: unknown) {
+    logger.error("listThirdPartyPartnerStatusesAction failed", { error: String(err) });
     return handleActionError(err);
   }
 }
