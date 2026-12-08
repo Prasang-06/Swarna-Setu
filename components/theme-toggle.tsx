@@ -18,9 +18,6 @@ export function readPreferredTheme(): "dark" | "light" {
     if (saved === "dark" || saved === "light") {
       return saved;
     }
-    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      return "dark";
-    }
   } catch {
     // Ignore storage access errors
   }
@@ -38,11 +35,10 @@ export function ThemeToggle({ compact = false, showLabel = false, className = ""
 
   useEffect(() => {
     const sync = () => {
-      const active =
-        document.documentElement.dataset.theme === "dark" ||
-        readPreferredTheme() === "dark";
+      const preferred = readPreferredTheme();
+      const active = preferred === "dark";
       setDark(active);
-      document.documentElement.dataset.theme = active ? "dark" : "light";
+      document.documentElement.dataset.theme = preferred;
     };
     sync();
 
