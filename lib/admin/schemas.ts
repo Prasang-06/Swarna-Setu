@@ -22,6 +22,7 @@ export const showroomGovernanceInputSchema = z.object({
     .min(5, "A clear administrative reason (minimum 5 characters) is required.")
     .max(1000, "Administrative reason cannot exceed 1000 characters."),
   expectedUpdatedAt: z.string().datetime().optional(),
+  allowWithoutPhysicalBranch: z.boolean().optional(),
 });
 
 export interface ShowroomTransitionOutcome {

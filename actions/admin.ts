@@ -317,7 +317,8 @@ export async function listAdminShopsAction(status?: string): Promise<ActionRespo
 export async function verifyShopAction(
   shopId: string,
   newStatus: "verified" | "rejected" | "suspended" | "under_review",
-  reason: string
+  reason: string,
+  options?: { allowWithoutPhysicalBranch?: boolean }
 ): Promise<ActionResponse<{ id: string; verificationStatus: string; sellingStatus: string }>> {
   try {
     const { session, primaryRole } = await assertPlatformPermission("shops.verify");
@@ -343,7 +344,8 @@ export async function verifyShopAction(
     await db.$transaction(async (tx) => {
       await assertNotShowroomAffiliate(tx, shopId, session.user.id);
 
-      if (newStatus === "verified") {
+      const allowWithoutPhysicalBranch = Boolean(options?.allowWithoutPhysicalBranch);
+      if (newStatus === "verified" && !allowWithoutPhysicalBranch) {
         await assertShopActivationBranchEligibility(tx, shopId);
       }
 
@@ -391,6 +393,7 @@ export async function verifyShopAction(
           afterState: sanitizeAuditMetadata({
             verificationStatus: newStatus,
             sellingStatus: nextSellingStatus,
+            ...(options?.allowWithoutPhysicalBranch ? { branchRequirementOverridden: true } : {}),
           }),
         },
       });

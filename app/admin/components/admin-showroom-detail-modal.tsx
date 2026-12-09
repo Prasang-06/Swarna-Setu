@@ -76,6 +76,7 @@ export function AdminShowroomDetailModal({
   const [selectedDecision, setSelectedDecision] = useState<ShowroomGovernanceDecision | null>(null);
   const [reason, setReason] = useState("");
   const [confirmChecked, setConfirmChecked] = useState(false);
+  const [allowWithoutBranch, setAllowWithoutBranch] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -114,6 +115,7 @@ export function AdminShowroomDetailModal({
       decision: selectedDecision,
       reason: reason.trim(),
       expectedUpdatedAt: detail.updatedAt,
+      allowWithoutPhysicalBranch: allowWithoutBranch,
     });
     setSubmitting(false);
 
@@ -447,6 +449,7 @@ export function AdminShowroomDetailModal({
                       onClick={() => {
                         setSelectedDecision(dec);
                         setConfirmChecked(false);
+                        setAllowWithoutBranch(false);
                         setActionError(null);
                       }}
                       className="rounded-md px-3 py-1.5 text-xs font-semibold border transition"
@@ -488,6 +491,28 @@ export function AdminShowroomDetailModal({
                     />
                   </div>
 
+                  {!detail.branchEligible && (selectedDecision === "approve" || selectedDecision === "reinstate") && (
+                    <div
+                      className="rounded-lg border p-3 text-xs space-y-2"
+                      style={{ background: "var(--paper)", borderColor: "var(--gold)" }}
+                    >
+                      <p style={{ color: "var(--gold-dark)", margin: 0 }}>
+                        This showroom currently has 0 active physical branches. Normally ≥ 1 active branch is required.
+                      </p>
+                      <label className="flex items-start gap-2 cursor-pointer font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={allowWithoutBranch}
+                          onChange={(e) => setAllowWithoutBranch(e.target.checked)}
+                          className="mt-0.5"
+                        />
+                        <span>
+                          Admin Override: Approve &amp; allow selling with 0 physical branches (demo or online-only seller)
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
                   <label className="flex items-start gap-2 text-xs cursor-pointer">
                     <input
                       type="checkbox"
@@ -520,6 +545,7 @@ export function AdminShowroomDetailModal({
                         setSelectedDecision(null);
                         setReason("");
                         setConfirmChecked(false);
+                        setAllowWithoutBranch(false);
                         setActionError(null);
                       }}
                       className="rounded-md px-3 py-2 text-xs border"

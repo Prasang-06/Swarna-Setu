@@ -517,6 +517,7 @@ export async function executeShowroomGovernanceDecisionAction(rawInput: {
   decision: ShowroomGovernanceDecision;
   reason: string;
   expectedUpdatedAt?: string;
+  allowWithoutPhysicalBranch?: boolean;
 }): Promise<
   ActionResponse<{
     id: string;
@@ -566,7 +567,10 @@ export async function executeShowroomGovernanceDecisionAction(rawInput: {
     const result = await db.$transaction(async (tx) => {
       await assertNotShowroomAffiliate(tx, input.shopId, session.user.id);
 
-      if (input.decision === "approve" || input.decision === "reinstate") {
+      if (
+        (input.decision === "approve" || input.decision === "reinstate") &&
+        !input.allowWithoutPhysicalBranch
+      ) {
         await assertShopActivationBranchEligibility(tx, input.shopId);
       }
 
@@ -628,6 +632,7 @@ export async function executeShowroomGovernanceDecisionAction(rawInput: {
             verificationStatus: transition.nextVerificationStatus,
             sellingStatus: transition.nextSellingStatus,
             decision: input.decision,
+            ...(input.allowWithoutPhysicalBranch ? { branchRequirementOverridden: true } : {}),
           }),
         },
       });

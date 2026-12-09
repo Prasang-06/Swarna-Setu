@@ -368,6 +368,7 @@ export default function AdminDashboardView({
     "verified" | "under_review" | "rejected" | "suspended"
   >("verified");
   const [verifyReason, setVerifyReason] = useState("");
+  const [allowWithoutBranch, setAllowWithoutBranch] = useState(false);
   const [submittingVerify, setSubmittingVerify] = useState(false);
 
   // Product moderation modal state
@@ -792,6 +793,7 @@ export default function AdminDashboardView({
   function openVerifyModal(s: AdminShopRecord, presetStatus: "verified" | "under_review" | "rejected" | "suspended") {
     setVerifyingShop(s);
     setVerifyNextStatus(presetStatus);
+    setAllowWithoutBranch(false);
     setVerifyReason(
       presetStatus === "verified"
         ? `Verified showroom application for ${s.displayName}`
@@ -810,7 +812,9 @@ export default function AdminDashboardView({
     }
 
     setSubmittingVerify(true);
-    const res = await verifyShopAction(verifyingShop.id, verifyNextStatus, verifyReason.trim());
+    const res = await verifyShopAction(verifyingShop.id, verifyNextStatus, verifyReason.trim(), {
+      allowWithoutPhysicalBranch: allowWithoutBranch,
+    });
     setSubmittingVerify(false);
 
     if (!res.success) {
@@ -3100,9 +3104,32 @@ export default function AdminDashboardView({
                 {verifyingShop.activeBranchCount} active physical branch
                 {verifyingShop.activeBranchCount === 1 ? "" : "es"}.{" "}
                 {!verifyingShop.branchEligible && verifyNextStatus === "verified" && (
-                  <span style={{ color: "var(--gold-dark)", display: "block", marginTop: 4 }}>
-                    Verification activation requires at least 1 active physical branch configured in the Jeweller Portal.
-                  </span>
+                  <div style={{ marginTop: 6 }}>
+                    <span style={{ color: "var(--gold-dark)", display: "block" }}>
+                      Normally, activation requires at least 1 active physical branch configured in the Jeweller Portal.
+                    </span>
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        marginTop: 8,
+                        cursor: "pointer",
+                        fontWeight: 600,
+                        color: "var(--ink)",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={allowWithoutBranch}
+                        onChange={(e) => setAllowWithoutBranch(e.target.checked)}
+                        style={{ marginTop: 2 }}
+                      />
+                      <span>
+                        Admin Override: Allow verification &amp; selling with 0 active physical branches (demo or online-only profile)
+                      </span>
+                    </label>
+                  </div>
                 )}
               </div>
 
